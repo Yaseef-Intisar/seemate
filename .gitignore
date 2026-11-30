@@ -1,0 +1,22 @@
+# Compiled Java files (rebuilt every time you run, so don't share them)
+*.class
+out/
+bin/
+build/
+target/
+
+# Secrets: the AI API key must NEVER be uploaded
+.env
+*.key
+secrets.txt
+
+# Data created while the app runs (each person has their own test data)
+data/*.txt
+data/media/
+
+# Editor and system junk
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
