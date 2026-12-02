@@ -1,0 +1,1033 @@
+const app = document.querySelector("#app");
+const toast = document.querySelector("#toast");
+const STORAGE_KEY = "seemate.frontend.prototype.v1";
+const mediaByRequest = new Map();
+
+const demoRequests = [
+  {
+    id: "demo-photo-1",
+    type: "photo",
+    title: "Help me to read the expiry date",
+    description: "Could someone help me check the date printed on this carton?",
+    user: "Ari Rivers",
+    initials: "AR",
+    date: "3 Dec 2026",
+    status: "waiting",
+    replies: [
+      { author: "Ari", volunteerId: "ari.rivers", message: "The expiry date is printed along the top edge of the carton.", date: "Today" },
+      { author: "Morgan", message: "Move the item slightly closer and keep the top flap steady.", date: "Today" }
+    ]
+  },
+  {
+    id: "demo-video-1",
+    type: "video",
+    title: "Can you describe the room around me?",
+    description: "I would like a quick description of what is in front of me.",
+    user: "Morgan Lee",
+    initials: "ML",
+    date: "Today",
+    status: "waiting",
+    replies: []
+  },
+  {
+    id: "demo-call-1",
+    type: "video-call",
+    title: "Video call request",
+    description: "The user is waiting for a volunteer to join.",
+    user: "Ari R.",
+    userId: "ari.rivers",
+    initials: "AR",
+    date: "3 Dec 2026",
+    status: "waiting",
+    replies: []
+  }
+];
+
+function readStoredData() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    return {
+      requests: Array.isArray(saved.requests) && saved.requests.length ? saved.requests : demoRequests,
+      profiles: saved.profiles && typeof saved.profiles === "object" ? saved.profiles : {}
+    };
+  } catch (error) {
+    console.warn("SeeMate saved data could not be read.", error);
+    return { requests: demoRequests, profiles: {} };
+  }
+}
+
+const stored = readStoredData();
+const state = {
+  page: "welcome",
+  role: "",
+  authMode: "register",
+  authName: "",
+  authId: "",
+  authEmail: "",
+  requests: stored.requests,
+  profiles: stored.profiles,
+  activeRequestId: "",
+  captureKind: "photo",
+  draftMedia: [],
+  callName: "",
+  callConnected: false,
+  callMuted: false,
+  callSpeaker: true,
+  callCamera: false,
+  guidelineRequired: false,
+  guidelineReturn: "v-home"
+};
+
+let toastTimer;
+let recognition;
+let recognitionTarget;
+
+function persist() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      requests: state.requests,
+      profiles: state.profiles
+    }));
+  } catch (error) {
+    console.warn("SeeMate changes could not be saved in this browser.", error);
+    showToast("Changes are available for this visit but could not be saved.");
+  }
+}
+
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;"
+  })[character]);
+}
+
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add("visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("visible"), 3000);
+}
+
+function profileFor(role = state.role) {
+  return state.profiles[role] || {
+    name: role === "volunteer" ? "Ari Rivers" : "Morgan Lee",
+    userId: role === "volunteer" ? "ari.rivers" : "morgan.lee",
+    email: role === "volunteer" ? "ari.rivers@example.com" : "morgan.lee@example.com"
+  };
+}
+
+function eyeMark() {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M2.5 12s3.2-6 9.5-6 9.5 6 9.5 6-3.2 6-9.5 6-9.5-6-9.5-6Z"></path>
+    <path class="logo-heart" d="M12 15.1 9.4 12.7a1.7 1.7 0 0 1 2.6-2.2 1.7 1.7 0 0 1 2.6 2.2L12 15.1Z"></path>
+  </svg>`;
+}
+
+function brand() {
+  return `<div class="brand"><span>SeeMate</span></div>`;
+}
+
+function navIcon(name) {
+  const paths = {
+    photo: `<rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path>`,
+    video: `<rect x="3" y="6" width="13" height="12" rx="2"></rect><path d="m16 10 5-3v10l-5-3"></path>`,
+    profile: `<circle cx="12" cy="8" r="3.3"></circle><path d="M5 21v-1.4a7 7 0 0 1 14 0V21"></path>`,
+    home: `<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"></path>`,
+    history: `<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3.5 2"></path>`,
+    microphone: `<rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"></path>`,
+    edit: `<path d="m4 16.5-.8 4.3 4.3-.8L19 8.5 15.5 5 4 16.5Z"></path><path d="m13.8 6.7 3.5 3.5"></path>`,
+    speaker: `<path d="M4 10v4h4l5 4V6l-5 4H4Z"></path><path d="M17 9a5 5 0 0 1 0 6m2-8a8 8 0 0 1 0 10"></path>`,
+    switch: `<path d="M7 7h12l-3-3m3 13H7l3 3"></path><path d="M5 7a3 3 0 0 0 0 6m14-2a3 3 0 0 0 0 6"></path>`,
+    phone: `<path d="M5 4 8 3l3 5-2 2a14 14 0 0 0 5 5l2-2 5 3-1 3c-.3 1-1.3 1.5-2.3 1.3A19 19 0 0 1 3.7 6.3C3.5 5.3 4 4.3 5 4Z"></path>`,
+    mute: `<rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 12 4.9M12 18v3m-4 0h8M4 4l16 16"></path>`
+  };
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
+}
+
+function topbar(title, backAction = "back") {
+  if (title === "Home") {
+    return `<header class="topbar"><button class="back-link" type="button" data-action="navigate" data-page="${backAction}"><span aria-hidden="true">‹</span> Home</button></header>`;
+  }
+  const action = backAction === "back"
+    ? `data-action="back"`
+    : `data-action="navigate" data-page="${backAction}"`;
+  return `<header class="breadcrumb">
+    <button type="button" class="breadcrumb-brand" ${action}>SeeMate</button>
+    <span aria-hidden="true" class="breadcrumb-separator">›</span>
+    <strong>${escapeHtml(title)}</strong>
+  </header>`;
+}
+
+function voiceAssistant(label = "Hold for voice assistant") {
+  return `<button class="voice-assistant" type="button" data-action="voice-assistant" aria-label="${escapeHtml(label)}">${escapeHtml(label)}</button>`;
+}
+
+function passwordToggle(inputId) {
+  return `<button class="password-toggle" type="button" data-action="toggle-password" data-target="${inputId}" aria-label="Show password" aria-pressed="false">${passwordIcon(false)}</button>`;
+}
+
+function passwordIcon(visible) {
+  const slash = visible ? `<path d="m3 3 18 18"></path>` : "";
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M2.5 12s3.2-6 9.5-6 9.5 6 9.5 6-3.2 6-9.5 6-9.5-6-9.5-6Z"></path>
+    <circle cx="12" cy="12" r="2.5"></circle>${slash}
+  </svg>`;
+}
+
+function bottomNav(active, role) {
+  const items = role === "volunteer"
+    ? [
+      ["v-home", "photo", "Picture requests"],
+      ["v-calls", "video", "Video calls"],
+      ["profile", "profile", "Profile"]
+    ]
+    : [
+      ["vi-home", "home", "Home"],
+      ["vi-history", "history", "My requests"],
+      ["profile", "profile", "Profile"]
+    ];
+  return `<nav class="bottom-nav" aria-label="Main navigation">
+    ${items.map(([page, icon, label]) => `<button type="button" data-action="navigate" data-page="${page}" class="${active === page ? "active" : ""}" aria-label="${label}" aria-current="${active === page ? "page" : "false"}">
+      <span class="nav-icon">${navIcon(icon)}</span><span class="nav-label">${label}</span>
+    </button>`).join("")}
+  </nav>`;
+}
+
+function mediaArt(kind = "photo", extra = "") {
+  return `<div class="media-art ${extra}" role="img" aria-label="${kind === "video" ? "Video preview" : "Photo preview"}">
+    ${kind === "video" ? `<span class="tag">VIDEO PREVIEW</span>` : `<div class="carton" aria-hidden="true"><span>SeeMate</span></div>`}
+  </div>`;
+}
+
+function requestPreview(request, detailed = false) {
+  const media = mediaByRequest.get(request.id) || [];
+  if (!media.length) return mediaArt(request.type, detailed ? "detail-media" : "");
+  const items = media.map((item, index) => {
+    const preview = item.url
+      ? item.kind === "video"
+        ? `<video class="${detailed ? "" : "request-preview-video"}" src="${escapeHtml(item.url)}" ${detailed ? "controls" : "muted"} playsinline aria-label="Request video ${index + 1}"></video>`
+        : `<img class="${detailed ? "" : "request-preview-image"}" src="${escapeHtml(item.url)}" alt="Photo attached to request ${index + 1}">`
+      : mediaArt(item.kind);
+    return detailed ? `<div class="media-item">${preview}</div>` : preview;
+  }).join("");
+  return detailed ? `<div class="media-list">${items}</div>` : items;
+}
+
+function requestById(id) {
+  return state.requests.find(request => request.id === id);
+}
+
+function requestCard(request, compact = false) {
+  return `<article class="request-card" role="button" tabindex="0" data-action="open-request" data-id="${escapeHtml(request.id)}" aria-label="Open request: ${escapeHtml(request.title)}">
+    ${requestPreview(request)}
+    <div class="request-card-content">
+      <div class="row"><span class="tag">${request.type === "video" ? "VIDEO REQUEST" : "PICTURE REQUEST"}</span><span class="muted">${escapeHtml(request.date || "Today")}</span></div>
+      <h3>${escapeHtml(request.title)}</h3>
+      ${compact ? "" : `<p>${escapeHtml(request.description)}</p>`}
+      <div class="request-meta"><span>${escapeHtml(request.user || "SeeMate user")}</span><span>${request.replies.length} helped</span></div>
+    </div>
+  </article>`;
+}
+
+function renderWelcome() {
+  app.className = "app-shell auth-shell";
+  app.innerHTML = `<section class="screen welcome-screen">
+    <div class="welcome-logo" aria-hidden="true">${eyeMark()}</div>
+    <div class="brand">SeeMate</div>
+    <p class="muted">See more. Connect with care.</p>
+    <button class="btn full" type="button" data-action="get-started">Get started</button>
+  </section>`;
+}
+
+function renderRoleSelect() {
+  app.className = "app-shell auth-shell";
+  app.innerHTML = `<section class="screen stack role-select-screen">
+    <div class="role-intro"><h1>Choose your role</h1><p class="muted">Select how you would like to use SeeMate.</p></div>
+    <button class="role-card role-choice volunteer" type="button" data-action="choose-role" data-role="volunteer">Volunteer</button>
+    <button class="role-card role-choice vi" type="button" data-action="choose-role" data-role="vi">Visually impaired user</button>
+    ${voiceAssistant("Voice assistant")}
+  </section>`;
+}
+
+function renderAuth() {
+  app.className = "app-shell auth-shell";
+  const isRegister = state.authMode === "register";
+  app.innerHTML = `<section class="screen">
+    <button class="auth-change-role" type="button" data-action="roles">‹ Change role</button>
+    <div class="auth-card">
+      <div class="auth-intro">${isRegister ? "" : `<div class="auth-logo"><span class="brand-mark">${eyeMark()}</span><span>SeeMate</span></div>`}<h1>${isRegister ? "Create an account" : "Welcome back!"}</h1>
+      <p class="muted">${isRegister ? "Join our community and get connected." : "Log in to continue."}</p></div>
+      <form class="stack" data-form="auth">
+        ${isRegister ? `<div class="field"><label for="auth-userid">User ID</label><input id="auth-userid" name="userId" autocomplete="username" placeholder="Create a user ID" required value="${escapeHtml(state.authId)}"></div>
+          <div class="field"><label for="auth-name">Full name</label><input id="auth-name" name="name" autocomplete="name" placeholder="Enter your full name" required value="${escapeHtml(state.authName)}"></div>` : ""}
+        <div class="field"><label for="auth-email">${isRegister ? "Email address" : "Email or username"}</label><input id="auth-email" name="email" autocomplete="username" type="${isRegister ? "email" : "text"}" placeholder="${isRegister ? "name@example.com" : "Enter your email or username"}" required value="${escapeHtml(state.authEmail)}"></div>
+        <div class="field"><label for="auth-password">Password</label><div class="password-input-wrap"><input id="auth-password" name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" placeholder="${isRegister ? "Create a password" : "Enter your password"}" required minlength="4">${passwordToggle("auth-password")}</div></div>
+        ${isRegister ? `<div class="field"><label for="auth-confirm">Confirm password</label><div class="password-input-wrap"><input id="auth-confirm" name="confirm" type="password" autocomplete="new-password" placeholder="Confirm your password" required minlength="4">${passwordToggle("auth-confirm")}</div></div>` : ""}
+        ${isRegister ? "" : `<div class="row"><span></span><button class="inline-link" type="button" data-action="forgot-password">Forgot password?</button></div>`}
+        <button class="btn full" type="submit">${isRegister ? "Register" : "Log in"}</button>
+      </form>
+      <p class="muted" style="margin:20px 0 4px;text-align:center">${isRegister ? "Already have an account?" : "Don't have an account?"}</p>
+      <div style="text-align:center"><button class="inline-link" type="button" data-action="switch-auth">${isRegister ? "Log in" : "Create an account"}</button></div>
+    </div>
+  </section>`;
+}
+
+function renderVolunteerHome() {
+  const requests = state.requests.filter(request => request.type === "photo" || request.type === "video");
+  const volunteerId = profileFor("volunteer").userId;
+  const helped = requests.reduce((sum, request) => sum + request.replies.filter(reply => reply.volunteerId === volunteerId).length, 0);
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen">
+    ${topbar("Picture Request", "v-home")}
+    <div class="stats-grid">
+      <button class="stat-card" type="button" data-action="navigate" data-page="v-history"><span>You helped</span><strong>${helped}</strong></button>
+      <button class="stat-card gold" type="button" data-action="navigate" data-page="v-history"><span>View your</span><strong>History</strong></button>
+    </div>
+    <h2 class="section-title">Requests waiting for help</h2>
+    <div class="stack request-feed">${requests.length ? requests.map(request => requestCard(request)).join("") : `<div class="empty-state">There are no requests right now. Check back soon.</div>`}</div>
+  </section>${bottomNav("v-home", "volunteer")}`;
+}
+
+function renderVolunteerHistory() {
+  const helped = state.requests.filter(request => request.replies.some(reply => reply.volunteerId === profileFor("volunteer").userId));
+  const grouped = helped.length
+    ? helped.map(request => `<div><p class="eyebrow">${escapeHtml(request.date || "Today")}</p>${requestCard(request, true)}</div>`).join("")
+    : `<div class="empty-state">Requests you help with will appear here.</div>`;
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen">${topbar("History")}<div class="stack">${grouped}</div></section>${bottomNav("", "volunteer")}`;
+}
+
+function renderVolunteerRequest() {
+  const request = requestById(state.activeRequestId);
+  if (!request) {
+    state.page = "v-home";
+    return render();
+  }
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen">
+    ${topbar("Home", "v-home")}
+    ${requestPreview(request, true)}
+    <div class="row" style="margin:16px 0 5px"><span class="tag">${request.type === "video" ? "VIDEO REQUEST" : "PICTURE REQUEST"}</span><span class="muted">${escapeHtml(request.date || "Today")}</span></div>
+    <h1 style="font-size:2rem;margin-top:12px">${escapeHtml(request.title)}</h1>
+    <p class="muted">${escapeHtml(request.description)}</p>
+    <div class="row muted" style="margin:16px 0"><span>${escapeHtml(request.user || "SeeMate user")}</span><span>${request.replies.length} helped</span></div>
+    <h2 class="section-title">Volunteer comments</h2>
+    <div class="stack" id="comments">${request.replies.length ? request.replies.map(reply => `<article class="comment"><strong>${escapeHtml(reply.author)}${reply.kind === "voice" ? " · Voice message" : ""}</strong><p>${escapeHtml(reply.message)}</p><small class="muted">${escapeHtml(reply.date || "Today")}</small></article>`).join("") : `<div class="empty-state">No replies yet. You can be the first to help.</div>`}</div>
+    <form class="reply-box" data-form="reply"><input name="message" aria-label="Write a reply" placeholder="Help him/her" required maxlength="500"><button class="icon-button" type="button" data-action="dictate" data-target="reply" aria-label="Record a voice message">${navIcon("microphone")}</button><button class="btn small teal" type="submit">Send</button></form>
+  </section>${bottomNav("v-home", "volunteer")}`;
+}
+
+function renderVolunteerCalls() {
+  const calls = state.requests.filter(request => request.type === "video-call" && request.status !== "ended");
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen">
+    ${topbar("Video Call Request", "v-home")}
+    <div class="stack call-request-list">${calls.length ? calls.map(request => `<article class="call-card stack">
+      <div class="row"><div class="row"><div class="avatar">${escapeHtml(request.initials || "SM")}</div><strong>${escapeHtml(request.user || "SeeMate user")}</strong></div><span class="tag">WAITING</span></div>
+      <div class="row muted"><span>${escapeHtml(request.date || "Today")}</span><span>Response: Waiting</span></div>
+      <button class="btn teal full" type="button" data-action="join-call" data-id="${escapeHtml(request.id)}">${navIcon("video")} Join video call</button>
+    </article>`).join("") : `<div class="empty-state">No video call requests are waiting right now.</div>`}</div>
+  </section>${bottomNav("v-calls", "volunteer")}`;
+}
+
+function renderCall() {
+  const viCall = state.role === "vi";
+  const name = state.callName || (viCall ? "Volunteer joining" : "Ari R.");
+  app.className = "app-shell call-shell";
+  app.innerHTML = `<section class="screen call-screen ${viCall ? "visually-impaired-call" : "volunteer-call"}">
+    <div class="call-stage">
+      <div class="row"><span class="tag">${state.callConnected ? "CONNECTED" : "WAITING"}</span><span>${state.callConnected ? "00:02" : "Volunteer requested"}</span></div>
+      <div class="avatar">${escapeHtml(name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase())}</div>
+      <h2>${escapeHtml(name)}</h2>
+      <p>${state.callConnected ? "Video call in progress" : "Waiting for a volunteer to join"}</p>
+    </div>
+    ${viCall && !state.callConnected ? `<button class="btn teal full" type="button" data-action="simulate-connect">Simulate volunteer joining</button><div class="spacer"></div>` : ""}
+    <div class="call-footer">
+      ${viCall ? "" : `<button type="button" data-action="toggle-speaker"><span class="call-icon">${navIcon("speaker")}</span><span>Speaker</span></button>`}
+      <button type="button" data-action="toggle-mute"><span class="call-icon">${navIcon("mute")}</span><span>${state.callMuted ? "Unmute" : "Mute"}</span></button>
+      <button type="button" data-action="toggle-camera"><span class="call-icon">${navIcon("switch")}</span><span>Switch camera</span></button>
+      <button class="end-call" type="button" data-action="end-call"><span class="call-icon">${navIcon("phone")}</span><span>End call</span></button>
+    </div>
+    ${viCall ? voiceAssistant() : ""}
+  </section>`;
+}
+
+function renderVideoRequestWaiting() {
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen stack">
+    ${topbar("Video call", "vi-home")}
+    <div class="call-stage" style="margin:0;border-radius:22px;min-height:44vh">
+      <span class="tag">REQUEST SENT</span><div class="avatar">SM</div>
+      <h2>Waiting for a volunteer</h2><p>Your video call request has been sent.</p>
+    </div>
+    <div class="subtle-note">This prototype simulates the volunteer joining. Real-time calling needs a connected video service.</div>
+    <button class="btn teal full" type="button" data-action="simulate-connect">Simulate volunteer joining</button>
+    ${voiceAssistant()}
+  </section>`;
+}
+
+function renderProfile() {
+  const profile = profileFor();
+  const isVolunteer = state.role === "volunteer";
+  const helped = state.requests.filter(request => request.replies.some(reply => reply.volunteerId === profile.userId)).length;
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen">
+    ${topbar("Profile", state.role === "volunteer" ? "v-home" : "vi-home")}
+    <div class="profile-card">
+      <button class="icon-button" style="float:right" type="button" data-action="edit-profile" aria-label="Edit profile">${navIcon("edit")}</button>
+      <div class="avatar">${escapeHtml(profile.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase())}</div>
+      <h1 style="font-size:1.9rem">${escapeHtml(profile.name)}</h1>
+      <p class="muted">@${escapeHtml(profile.userId)}<br>${escapeHtml(profile.email)}</p>
+    </div>
+    <h2 class="section-title">History</h2>
+    <div class="stats-grid">
+      <div class="stat-card"><span>Picture requests</span><strong>${isVolunteer ? helped : state.requests.filter(request => request.userId === profile.userId).length}</strong></div>
+      <div class="stat-card gold"><span>Video call requests</span><strong>${isVolunteer ? state.requests.filter(request => request.type === "video-call" && request.status === "ended").length : "0"}</strong></div>
+    </div>
+    ${isVolunteer ? `<h2 class="section-title">Account &amp; support</h2><div class="menu-list">
+      <button class="menu-item" type="button" data-action="navigate" data-page="guidelines">Volunteer guidelines <span>›</span></button>
+      <button class="menu-item" type="button" data-action="change-password">Change password <span>›</span></button>
+      <button class="menu-item" type="button" data-action="navigate" data-page="v-history">View your history <span>›</span></button>
+    </div>` : `<h2 class="section-title">Account</h2><div class="menu-list"><button class="menu-item" type="button" data-action="change-password">Change password <span>›</span></button></div>`}
+    <div class="spacer"></div><button class="btn light full" type="button" data-action="sign-out">Log out</button>
+  </section>${bottomNav("profile", state.role)}`;
+}
+
+function renderEditProfile() {
+  const profile = profileFor();
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen">${topbar("Edit profile", "profile")}
+    <form class="stack" data-form="profile">
+      <div class="field"><label for="profile-name">Full name</label><input id="profile-name" name="name" required value="${escapeHtml(profile.name)}"></div>
+      <div class="field"><label for="profile-id">User ID</label><input id="profile-id" name="userId" required value="${escapeHtml(profile.userId)}"></div>
+      <div class="field"><label for="profile-email">Email</label><input id="profile-email" name="email" type="email" required value="${escapeHtml(profile.email)}"></div>
+      <button class="btn full" type="submit">Save changes</button>
+    </form>
+  </section>${bottomNav("profile", state.role)}`;
+}
+
+function renderChangePassword() {
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen">${topbar("Change password", "profile")}
+    <form class="stack" data-form="password">
+      <div class="field"><label for="old-password">Current password</label><div class="password-input-wrap"><input id="old-password" name="old" type="password" required>${passwordToggle("old-password")}</div></div>
+      <div class="field"><label for="new-password">New password</label><div class="password-input-wrap"><input id="new-password" name="password" type="password" minlength="4" required>${passwordToggle("new-password")}</div></div>
+      <div class="field"><label for="confirm-password">Confirm new password</label><div class="password-input-wrap"><input id="confirm-password" name="confirm" type="password" minlength="4" required>${passwordToggle("confirm-password")}</div></div>
+      <button class="btn full" type="submit">Save password</button>
+    </form><p class="subtle-note">Password changes are shown for prototype flow only; no password is stored or sent.</p>
+  </section>${bottomNav("profile", state.role)}`;
+}
+
+function renderGuidelines() {
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen guidelines-screen">
+    ${state.guidelineRequired ? "" : topbar("Volunteer Guidelines", "profile")}
+    <h1 class="guide-title">Volunteer Guidelines</h1>
+    <p class="guide-subtitle">Helping with Care, Respect and Responsibility</p>
+    <p>Welcome to our volunteer community! Your willingness to help can make a meaningful difference in the lives of people who are blind or visually impaired.</p>
+    <p>Before starting, please read and understand the following guidelines to ensure a safe, respectful and positive experience for everyone.</p>
+    <section class="guide-section"><h2>1. Communicate Clearly and Patiently</h2><ul>
+      <li>Speak clearly and use simple, understandable language.</li>
+      <li>Be patient and allow users enough time to explain their needs.</li>
+      <li>Introduce yourself when a video call begins.</li>
+      <li>Ask questions if you do not understand the user's request.</li>
+      <li>Do not interrupt or rush the user.</li>
+    </ul></section>
+    <section class="guide-section"><h2>2. Describe Things Accurately</h2><ul>
+      <li>Provide clear and detailed descriptions of objects, surroundings, signs and other visual information.</li>
+      <li>Describe colours, shapes, sizes, positions and relevant details when necessary.</li>
+      <li>Never guess or provide information that you are unsure about.</li>
+      <li>If you cannot identify something clearly, honestly tell the user.</li>
+      <li>Double-check important visual details whenever possible.</li>
+    </ul></section>
+    <section class="guide-section"><h2>3. Respect Privacy and Confidentiality</h2><ul>
+      <li>Do not record, screenshot or share video calls without permission.</li>
+      <li>Never disclose users' personal information to others.</li>
+      <li>Do not share private conversations, images or details outside the platform.</li>
+      <li>Respect the user's privacy throughout every interaction.</li>
+    </ul></section>
+    <section class="guide-section"><h2>4. Respect Users' Independence</h2><ul>
+      <li>Treat every user with dignity and respect.</li>
+      <li>Do not assume that users need help with everything.</li>
+      <li>Always ask before giving instructions or suggesting actions.</li>
+      <li>Allow users to make their own decisions.</li>
+      <li>Never touch, move or operate anything on behalf of the user without their permission.</li>
+    </ul></section>
+    <section class="guide-section"><h2>5. Prioritise Safety</h2><ul>
+      <li>Do not provide uncertain instructions that could put users at risk.</li>
+      <li>Be especially careful when describing traffic signals, medication, electrical equipment or potentially dangerous objects.</li>
+      <li>Do not replace professional medical, emergency or other expert advice.</li>
+      <li>If a situation appears dangerous or beyond your ability, be honest about your limitations and encourage the user to seek appropriate assistance.</li>
+    </ul></section>
+    <section class="guide-section"><h2>6. Maintain Professional Behaviour</h2><ul>
+      <li>Be respectful, friendly and non-judgmental.</li>
+      <li>Do not make inappropriate comments, jokes or assumptions about visual impairment.</li>
+      <li>Do not request unnecessary personal information.</li>
+      <li>Do not use the platform for advertising, harassment or personal purposes.</li>
+      <li>End the call politely when assistance is complete.</li>
+    </ul></section>
+    <section class="guide-section important-reminder">
+      <h2>Important Reminder</h2>
+      <p><strong>Your responsibility is to assist, not to make decisions for the user.</strong></p>
+      <p>Always remember:</p>
+      <ul><li>Be honest.</li><li>Be patient.</li><li>Respect privacy.</li><li>Never guess.</li><li>Put safety first.</li></ul>
+      <p>Thank you for volunteering your time and making a difference!</p>
+    </section>
+    <form class="agreement-card" data-form="guidelines-agreement">
+      <h2>Volunteer Agreement</h2>
+      <p>By continuing, you acknowledge that you have read, understood and agreed to follow these Volunteer Guidelines.</p>
+      <label class="agreement-check"><input id="guidelines-agree" name="agreement" type="checkbox" required><span>I have read and agree to follow the Volunteer Guidelines.</span></label>
+      <button class="btn full" type="submit" disabled>Agree and Continue</button>
+    </form>
+  </section>${state.guidelineRequired ? "" : bottomNav("profile", "volunteer")}`;
+}
+
+function renderViHome() {
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen stack">
+    ${brand()}
+    <h1>How can we help?</h1>
+    <p class="muted">Choose an option, or hold the voice assistant and tell us what you need.</p>
+    <div class="stats-grid" style="grid-template-columns:1fr 1fr">
+      <button class="role-card" style="min-height:145px;background:var(--teal);color:white" type="button" data-action="capture" data-kind="photo">Take photo</button>
+      <button class="role-card" style="min-height:145px;background:var(--gold);color:var(--navy)" type="button" data-action="capture" data-kind="video">Take video</button>
+    </div>
+    <button class="role-card" style="min-height:150px;background:var(--navy);color:white" type="button" data-action="start-video-call">Video call</button>
+    <div class="subtle-note">You can hold the voice assistant button and speak a command. Voice input depends on browser support.</div>
+    ${voiceAssistant("Hold to speak to SeeMate")}
+    <p class="muted" style="text-align:center;font-size:.84rem">Your recent requests will be available from My requests.</p>
+  </section>${bottomNav("vi-home", "vi")}`;
+}
+
+function renderCapture() {
+  const photo = state.captureKind === "photo";
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen stack">
+    ${topbar(photo ? "Take a photo" : "Take a video", "vi-home")}
+    <div class="capture-stage"><div class="capture-frame" aria-hidden="true"></div><p>${photo ? "Line up the item you want help with." : "Frame the scene you want to share."}</p></div>
+    <input id="media-picker" type="file" accept="${photo ? "image/*" : "video/*"}" capture="environment" ${photo ? "multiple" : ""} hidden>
+    <button class="btn ${photo ? "teal" : "coral"} full" type="button" data-action="pick-media">${photo ? "Take photo" : "Take video"}</button>
+    <button class="btn light full" type="button" data-action="demo-media">${photo ? "Use sample photo" : "Use sample video"}</button>
+    <p class="muted" style="text-align:center">On a phone, the button can open your camera. You can also choose media from your device.</p>
+    ${voiceAssistant()}
+  </section>`;
+}
+
+function renderMediaReview() {
+  app.className = "app-shell";
+  const mediaList = state.draftMedia.map((media, index) => {
+    const preview = media.url
+      ? media.kind === "video"
+        ? `<video src="${escapeHtml(media.url)}" controls aria-label="Video preview ${index + 1}"></video>`
+        : `<img src="${escapeHtml(media.url)}" alt="Selected photo ${index + 1}">`
+      : mediaArt(media.kind);
+    return `<article class="media-item">${preview}<button class="btn small coral remove-media" type="button" data-action="remove-media" data-index="${index}">Delete</button><div class="request-card-content">${escapeHtml(media.name)}</div></article>`;
+  }).join("");
+  app.innerHTML = `<section class="screen stack">
+    ${topbar("Review your media")}
+    <h1>${state.draftMedia.length} ${state.draftMedia.length === 1 ? "item" : "items"} added</h1>
+    <div class="media-list">${mediaList || `<div class="empty-state">Add a photo or video to continue.</div>`}</div>
+    <button class="btn full" type="button" data-action="add-media">Add ${state.captureKind}</button>
+    <button class="btn teal full" type="button" data-action="describe-request" ${state.draftMedia.length ? "" : "disabled"}>Continue</button>
+    ${voiceAssistant()}
+  </section>`;
+}
+
+function renderDescribeRequest() {
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen stack">
+    ${topbar("Describe your request", "review")}
+    <h1>What would you like help with?</h1>
+    <div class="media-list" style="max-height:30vh">${state.draftMedia.map(media => `<div class="media-item">${media.url ? (media.kind === "video" ? `<video src="${escapeHtml(media.url)}" controls></video>` : `<img src="${escapeHtml(media.url)}" alt="Selected item">`) : mediaArt(media.kind)}</div>`).join("")}</div>
+    <form class="stack" data-form="send-request">
+      <div class="field"><label for="request-description">Description</label><textarea id="request-description" name="description" placeholder="For example: Please help me read the label on this item." required maxlength="1000"></textarea></div>
+      <button class="btn gold full" type="button" data-action="dictate" data-target="request-description">Speak your description</button>
+      <button class="btn full" type="submit">Send request</button>
+    </form>
+    ${voiceAssistant()}
+  </section>`;
+}
+
+function renderViHistory() {
+  const profile = profileFor("vi");
+  const requests = state.requests.filter(request => request.userId === profile.userId && request.type !== "video-call");
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen">${topbar("My requests", "vi-home")}<h1>My requests</h1>
+    <div class="stack">${requests.length ? requests.map(request => requestCard(request)).join("") : `<div class="empty-state">Requests you send will appear here, along with volunteer replies.</div>`}</div>
+  </section>${bottomNav("vi-history", "vi")}`;
+}
+
+function renderViAnswers() {
+  const request = requestById(state.activeRequestId);
+  if (!request) {
+    state.page = "vi-history";
+    return render();
+  }
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen stack">
+    ${topbar("Request answers", "vi-history")}
+    <h1>${request.replies.length} ${request.replies.length === 1 ? "answer" : "answers"} from volunteers</h1>
+    ${requestPreview(request, true)}
+    <div class="request-answers">${request.replies.length ? request.replies.map(reply => `<article class="comment"><strong>${escapeHtml(reply.author)}</strong><p>${escapeHtml(reply.message)}</p><small class="muted">${escapeHtml(reply.date || "Today")}</small></article>`).join("") : `<div class="empty-state">Your request has been sent. Volunteer replies will appear here.</div>`}</div>
+    <button class="btn full" type="button" data-action="vi-history">Back to my requests</button>
+    ${voiceAssistant()}
+  </section>`;
+}
+
+function renderAssistant() {
+  const request = requestById(state.activeRequestId);
+  app.className = "app-shell";
+  app.innerHTML = `<section class="screen stack">
+    ${topbar("SeeMate Assistant", "vi-home")}
+    ${request ? mediaArt(request.type, "detail-media") : `<div class="panel">Voice assistant</div>`}
+    <article class="comment"><strong>Your instruction</strong><p>${escapeHtml(state.assistantInstruction || "Tell SeeMate what you would like help with.")}</p></article>
+    <article class="comment"><strong>SeeMate Assistant</strong><p>Voice input is ready. Image interpretation and AI responses will be connected in a later version.</p></article>
+    <button class="btn full" type="button" data-action="vi-home">Back to home</button>
+    ${voiceAssistant()}
+  </section>`;
+}
+
+function render() {
+  switch (state.page) {
+    case "welcome": return renderWelcome();
+    case "roles": return renderRoleSelect();
+    case "auth": return renderAuth();
+    case "v-home": return renderVolunteerHome();
+    case "v-history": return renderVolunteerHistory();
+    case "v-request": return renderVolunteerRequest();
+    case "v-calls": return renderVolunteerCalls();
+    case "call": return renderCall();
+    case "vi-call-waiting": return renderVideoRequestWaiting();
+    case "profile": return renderProfile();
+    case "edit-profile": return renderEditProfile();
+    case "change-password": return renderChangePassword();
+    case "guidelines": return renderGuidelines();
+    case "vi-home": return renderViHome();
+    case "capture": return renderCapture();
+    case "review": return renderMediaReview();
+    case "describe": return renderDescribeRequest();
+    case "vi-history": return renderViHistory();
+    case "vi-answers": return renderViAnswers();
+    case "assistant": return renderAssistant();
+    default:
+      state.page = "welcome";
+      return renderWelcome();
+  }
+}
+
+function navigate(page) {
+  if (page === "v-home" && state.role !== "volunteer") page = "roles";
+  if (page === "v-calls" && state.role !== "volunteer") page = "roles";
+  if (page === "vi-home" && state.role !== "vi") page = "roles";
+  state.page = page;
+  render();
+}
+
+function back() {
+  const backMap = {
+    auth: "roles",
+    "v-request": "v-home",
+    "v-history": "v-home",
+    "v-calls": "v-home",
+    "vi-home": "roles",
+    capture: "vi-home",
+    review: "capture",
+    describe: "review",
+    "vi-history": "vi-home",
+    "vi-answers": "vi-history",
+    "vi-call-waiting": "vi-home",
+    profile: state.role === "volunteer" ? "v-home" : "vi-home",
+    "edit-profile": "profile",
+    "change-password": "profile",
+    guidelines: "profile",
+    assistant: "vi-home"
+  };
+  navigate(backMap[state.page] || "roles");
+}
+
+function handleFiles(files) {
+  const chosen = Array.from(files || []);
+  if (!chosen.length) return;
+  const maximum = state.captureKind === "photo" ? 6 : 1;
+  const available = Math.max(0, maximum - state.draftMedia.length);
+  if (available === 0) {
+    showToast(state.captureKind === "photo" ? "You can add up to six photos." : "Only one video can be added.");
+    return;
+  }
+  chosen.slice(0, available).forEach(file => {
+    if (state.captureKind === "photo" && !file.type.startsWith("image/")) {
+      showToast("Please choose an image file.");
+      return;
+    }
+    if (state.captureKind === "video" && !file.type.startsWith("video/")) {
+      showToast("Please choose a video file.");
+      return;
+    }
+    state.draftMedia.push({ name: file.name, kind: state.captureKind, url: URL.createObjectURL(file) });
+  });
+  state.page = "review";
+  render();
+}
+
+function addDemoMedia() {
+  const maximum = state.captureKind === "photo" ? 6 : 1;
+  if (state.draftMedia.length >= maximum) {
+    showToast(state.captureKind === "photo" ? "You can add up to six photos." : "Only one video can be added.");
+    return;
+  }
+  state.draftMedia.push({
+    name: state.captureKind === "photo" ? "Sample photo" : "Sample video",
+    kind: state.captureKind,
+    url: ""
+  });
+  state.page = "review";
+  render();
+}
+
+function startVoiceInput(target) {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    showToast("Voice input is not supported in this browser. You can type instead.");
+    return;
+  }
+  if (recognition) recognition.abort();
+  recognitionTarget = target;
+  recognition = new Recognition();
+  recognition.lang = navigator.language || "en-US";
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  recognition.onresult = event => {
+    const transcript = event.results[0][0].transcript.trim();
+    const targetElement = recognitionTarget === "assistant"
+      ? null
+      : document.getElementById(recognitionTarget) || document.querySelector(`[name="${CSS.escape(recognitionTarget)}"]`);
+    if (targetElement) {
+      targetElement.value = `${targetElement.value ? `${targetElement.value} ` : ""}${transcript}`.trim();
+      targetElement.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      state.assistantInstruction = transcript;
+      state.page = "assistant";
+      render();
+    }
+    showToast("Voice message captured.");
+  };
+  recognition.onerror = event => {
+    if (event.error !== "aborted" && event.error !== "no-speech") showToast("Voice input could not start. Please try again.");
+  };
+  recognition.onend = () => {
+    document.querySelectorAll(".voice-assistant.listening").forEach(button => button.classList.remove("listening"));
+  };
+  recognition.start();
+}
+
+function stopVoiceInput() {
+  if (recognition) recognition.stop();
+}
+
+app.addEventListener("click", event => {
+  const target = event.target.closest("[data-action]");
+  if (!target) return;
+  const action = target.dataset.action;
+
+  switch (action) {
+    case "get-started":
+    case "roles":
+    case "switch-role":
+      navigate("roles");
+      break;
+    case "choose-role":
+      state.role = target.dataset.role;
+      state.authMode = "register";
+      state.page = "auth";
+      render();
+      break;
+    case "switch-auth":
+      state.authMode = state.authMode === "register" ? "login" : "register";
+      render();
+      break;
+    case "forgot-password":
+      showToast("Password recovery is not connected in this prototype.");
+      break;
+    case "navigate":
+      if (target.dataset.page === "guidelines") {
+        state.guidelineRequired = false;
+        state.guidelineReturn = "profile";
+      }
+      navigate(target.dataset.page);
+      break;
+    case "back":
+      back();
+      break;
+    case "open-request":
+      state.activeRequestId = target.dataset.id;
+      state.page = state.role === "volunteer" ? "v-request" : "vi-answers";
+      render();
+      break;
+    case "vi-history":
+      navigate("vi-history");
+      break;
+    case "capture":
+      state.captureKind = target.dataset.kind;
+      state.draftMedia = [];
+      navigate("capture");
+      break;
+    case "pick-media":
+      document.querySelector("#media-picker")?.click();
+      break;
+    case "demo-media":
+      addDemoMedia();
+      break;
+    case "add-media":
+      navigate("capture");
+      break;
+    case "remove-media": {
+      const index = Number(target.dataset.index);
+      const media = state.draftMedia[index];
+      if (media?.url) URL.revokeObjectURL(media.url);
+      state.draftMedia.splice(index, 1);
+      render();
+      break;
+    }
+    case "describe-request":
+      navigate("describe");
+      break;
+    case "start-video-call": {
+      const profile = profileFor("vi");
+      const request = {
+        id: `call-${Date.now()}`,
+        type: "video-call",
+        title: "Video call request",
+        description: "The user is waiting for a volunteer to join.",
+        user: profile.name,
+        userId: profile.userId,
+        initials: profile.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase(),
+        date: new Date().toLocaleDateString(),
+        status: "waiting",
+        replies: []
+      };
+      state.requests.unshift(request);
+      persist();
+      state.activeRequestId = request.id;
+      state.callName = "Volunteer";
+      state.callConnected = false;
+      state.page = "vi-call-waiting";
+      render();
+      break;
+    }
+    case "join-call": {
+      const request = requestById(target.dataset.id);
+      state.activeRequestId = target.dataset.id;
+      state.callName = request?.user || "SeeMate user";
+      state.callConnected = true;
+      state.callMuted = false;
+      state.callCamera = false;
+      state.page = "call";
+      render();
+      break;
+    }
+    case "simulate-connect":
+      state.callConnected = true;
+      state.callName = state.role === "vi" ? "Ari R." : (requestById(state.activeRequestId)?.user || "SeeMate user");
+      state.page = "call";
+      render();
+      break;
+    case "toggle-speaker":
+      state.callSpeaker = !state.callSpeaker;
+      render();
+      break;
+    case "toggle-mute":
+      state.callMuted = !state.callMuted;
+      render();
+      break;
+    case "toggle-camera":
+      state.callCamera = !state.callCamera;
+      render();
+      break;
+    case "end-call": {
+      const request = requestById(state.activeRequestId);
+      if (request?.type === "video-call") {
+        request.status = "ended";
+        persist();
+      }
+      navigate(state.role === "volunteer" ? "v-calls" : "vi-home");
+      break;
+    }
+    case "edit-profile":
+      navigate("edit-profile");
+      break;
+    case "change-password":
+      navigate("change-password");
+      break;
+    case "sign-out":
+      state.role = "";
+      state.page = "roles";
+      render();
+      break;
+    case "dictate":
+      startVoiceInput(target.dataset.target);
+      break;
+    case "toggle-password": {
+      const input = document.getElementById(target.dataset.target);
+      if (!input) {
+        showToast("Password field is unavailable.");
+        break;
+      }
+      const visible = input.type === "password";
+      input.type = visible ? "text" : "password";
+      target.innerHTML = passwordIcon(visible);
+      target.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+      target.setAttribute("aria-pressed", String(visible));
+      break;
+    }
+    case "voice-assistant":
+      if (event.detail === 0) {
+        target.classList.add("listening");
+        startVoiceInput("assistant");
+      }
+      break;
+  }
+});
+
+app.addEventListener("keydown", event => {
+  const target = event.target.closest('[data-action="open-request"]');
+  if (target && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    target.click();
+  }
+});
+
+app.addEventListener("pointerdown", event => {
+  const target = event.target.closest('[data-action="voice-assistant"]');
+  if (target) {
+    target.classList.add("listening");
+    startVoiceInput("assistant");
+  }
+});
+
+app.addEventListener("pointerup", stopVoiceInput);
+
+app.addEventListener("pointercancel", stopVoiceInput);
+app.addEventListener("keyup", event => {
+  if ((event.key === "Enter" || event.key === " ") && event.target.closest('[data-action="voice-assistant"]')) stopVoiceInput();
+});
+
+app.addEventListener("change", event => {
+  if (event.target.id === "media-picker") handleFiles(event.target.files);
+  if (event.target.id === "guidelines-agree") {
+    const submitButton = event.target.form?.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = !event.target.checked;
+  }
+});
+
+app.addEventListener("input", event => {
+  if (event.target.form?.dataset.form !== "auth") return;
+  if (event.target.name === "userId") state.authId = event.target.value;
+  if (event.target.name === "name") state.authName = event.target.value;
+  if (event.target.name === "email") state.authEmail = event.target.value;
+});
+
+app.addEventListener("submit", event => {
+  event.preventDefault();
+  const form = event.target;
+  const values = new FormData(form);
+
+  if (form.dataset.form === "auth") {
+    const identity = String(values.get("email") || state.authEmail).trim();
+    if (values.has("confirm") && values.get("password") !== values.get("confirm")) {
+      showToast("Passwords do not match.");
+      return;
+    }
+    const existing = profileFor(state.role);
+    const email = state.authMode === "login" && !identity.includes("@") ? existing.email : identity;
+    const name = String(values.get("name") || (state.authMode === "login" ? existing.name : state.authName) || "SeeMate User").trim();
+    const userId = String(values.get("userId") || (state.authMode === "login" ? existing.userId : state.authId) || name.toLowerCase().replace(/[^a-z0-9]+/g, ".")).trim();
+    state.profiles[state.role] = { name, userId, email: state.authMode === "login" && !email ? existing.email : email };
+    state.authName = name;
+    state.authId = userId;
+    state.authEmail = email;
+    persist();
+    if (state.role === "volunteer") {
+      state.guidelineRequired = true;
+      state.guidelineReturn = "v-home";
+      navigate("guidelines");
+    } else {
+      navigate("vi-home");
+    }
+    return;
+  }
+
+  if (form.dataset.form === "guidelines-agreement") {
+    const agreement = form.querySelector("#guidelines-agree");
+    if (!agreement?.checked) return;
+    state.profiles.volunteer = { ...profileFor("volunteer"), guidelinesAccepted: true };
+    state.guidelineRequired = false;
+    persist();
+    navigate(state.guidelineReturn);
+    return;
+  }
+
+  if (form.dataset.form === "reply") {
+    const request = requestById(state.activeRequestId);
+    const message = String(values.get("message") || "").trim();
+    if (!request || !message) return;
+    const profile = profileFor("volunteer");
+    request.replies.push({ author: profile.name.split(" ")[0], volunteerId: profile.userId, message, date: "Today" });
+    persist();
+    showToast("Your response was added to the request.");
+    render();
+    return;
+  }
+
+  if (form.dataset.form === "send-request") {
+    const profile = profileFor("vi");
+    const description = String(values.get("description") || "").trim();
+    const request = {
+      id: `request-${Date.now()}`,
+      type: state.captureKind,
+      title: description.length > 58 ? `${description.slice(0, 55)}...` : description,
+      description,
+      user: profile.name,
+      userId: profile.userId,
+      initials: profile.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase(),
+      date: new Date().toLocaleDateString(),
+      status: "waiting",
+      replies: [],
+      mediaNames: state.draftMedia.map(media => media.name)
+    };
+    mediaByRequest.set(request.id, state.draftMedia.map(media => ({ ...media })));
+    state.requests.unshift(request);
+    persist();
+    state.activeRequestId = request.id;
+    state.draftMedia = [];
+    state.page = "vi-answers";
+    render();
+    showToast("Your request has been sent to volunteers.");
+    return;
+  }
+
+  if (form.dataset.form === "profile") {
+    state.profiles[state.role] = {
+      name: String(values.get("name") || "").trim(),
+      userId: String(values.get("userId") || "").trim(),
+      email: String(values.get("email") || "").trim()
+    };
+    persist();
+    navigate("profile");
+    showToast("Profile updated.");
+    return;
+  }
+
+  if (form.dataset.form === "password") {
+    if (values.get("password") !== values.get("confirm")) {
+      showToast("The new passwords do not match.");
+      return;
+    }
+    showToast("Password changes are not connected in this prototype.");
+    navigate("profile");
+  }
+});
+
+render();
