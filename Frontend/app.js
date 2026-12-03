@@ -266,7 +266,6 @@ function renderAuth() {
         <div class="field"><label for="auth-email">${isRegister ? "Email address" : "Email or username"}</label><input id="auth-email" name="email" autocomplete="username" type="${isRegister ? "email" : "text"}" placeholder="${isRegister ? "name@example.com" : "Enter your email or username"}" required value="${escapeHtml(state.authEmail)}"></div>
         <div class="field"><label for="auth-password">Password</label><div class="password-input-wrap"><input id="auth-password" name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" placeholder="${isRegister ? "Create a password" : "Enter your password"}" required minlength="4">${passwordToggle("auth-password")}</div></div>
         ${isRegister ? `<div class="field"><label for="auth-confirm">Confirm password</label><div class="password-input-wrap"><input id="auth-confirm" name="confirm" type="password" autocomplete="new-password" placeholder="Confirm your password" required minlength="4">${passwordToggle("auth-confirm")}</div></div>` : ""}
-        ${isRegister ? "" : `<div class="row"><span></span><button class="inline-link" type="button" data-action="forgot-password">Forgot password?</button></div>`}
         <button class="btn full" type="submit">${isRegister ? "Register" : "Log in"}</button>
       </form>
       <p class="muted" style="margin:20px 0 4px;text-align:center">${isRegister ? "Already have an account?" : "Don't have an account?"}</p>
