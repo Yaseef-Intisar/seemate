@@ -1488,12 +1488,17 @@ h2 {
 
 .vi-home-actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 0;
+  flex: 2 1 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
 .vi-home-screen .role-card {
-  min-height: clamp(78px, 14vh, 125px);
+  width: 100%;
+  min-height: 0;
+  height: 100%;
   padding: 12px;
   border-radius: 20px;
 }
@@ -1509,7 +1514,8 @@ h2 {
 }
 
 .vi-home-screen .vi-video-call {
-  min-height: clamp(86px, 13vh, 120px);
+  min-height: 0;
+  flex: 1 1 0;
   background: var(--navy);
   color: white;
 }
@@ -1520,8 +1526,8 @@ h2 {
 }
 
 .vi-home-screen > .voice-assistant {
-  margin-top: auto;
-  flex: 0 0 auto;
+  margin-top: 0;
+  flex: 0 0 56px;
 }
 
 .vi-scroll-screen {
