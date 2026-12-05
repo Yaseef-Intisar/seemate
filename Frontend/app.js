@@ -1,6 +1,9 @@
 const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
 const STORAGE_KEY = "seemate.frontend.prototype.v1";
+// Where the Java backend lives. When the app is opened from the Java server itself
+// (port 8080, e.g. on the phone) the same address is used; otherwise localhost:8080.
+const API_BASE = location.port === "8080" ? "" : "http://localhost:8080";
 const mediaByRequest = new Map();
 
 const demoRequests = [
@@ -1176,43 +1179,46 @@ app.addEventListener("submit", async event => {
       form.querySelector("#auth-password-error").hidden = false;
       return;
     }
-    const existing = profileFor(state.role);
-    let passwordHash = existing.passwordHash || "";
-    let passwordSalt = existing.passwordSalt || "";
+    // Ask the Java backend to register or log in. The backend checks every rule
+    // and replies with {success:true, user:{...}} or {success:false, error:"..."}.
+    const isRegister = state.authMode === "register";
+    let result;
     try {
-      if (state.authMode === "register") {
-        passwordSalt = createPasswordSalt();
-        passwordHash = await passwordDigest(password, passwordSalt);
-      } else if (existing.passwordHash) {
-        if (!await verifyStoredPassword(password, existing)) {
-          showToast("Incorrect password. Please enter the password you used to register.");
-          return;
-        }
-        if (!existing.passwordSalt) {
-          passwordSalt = createPasswordSalt();
-          passwordHash = await passwordDigest(password, passwordSalt);
-        }
-      }
+      const response = await fetch(`${API_BASE}/api/${isRegister ? "register" : "login"}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isRegister
+          ? {
+              role: state.role,
+              userId: String(values.get("userId") || "").trim(),
+              fullName: String(values.get("name") || "").trim(),
+              email: identity,
+              password,
+              confirmPassword: String(values.get("confirm") || "")
+            }
+          : { idOrEmail: identity, password })
+      });
+      result = await response.json();
     } catch (error) {
-      console.error("SeeMate could not verify the password in this browser.", error);
-      showToast("Secure password verification is unavailable in this browser.");
+      console.error("SeeMate could not reach the server.", error);
+      showToast("Can't reach the SeeMate server. Please check that it is running.");
       return;
     }
-    const email = state.authMode === "login" && !identity.includes("@") ? existing.email : identity;
-    const name = String(values.get("name") || (state.authMode === "login" ? existing.name : state.authName) || "SeeMate User").trim();
-    const userId = String(values.get("userId") || (state.authMode === "login" ? existing.userId : state.authId) || name.toLowerCase().replace(/[^a-z0-9]+/g, ".")).trim();
+    if (!result.success) {
+      showToast(result.error);
+      return;
+    }
+    const user = result.user;
+    state.role = user.role;
     state.profiles[state.role] = {
-      ...existing,
-      name,
-      userId,
-      email: state.authMode === "login" && !email ? existing.email : email,
-      ...(state.authMode === "register" || (state.authMode === "login" && existing.passwordHash && !existing.passwordSalt)
-        ? { passwordSalt, passwordHash }
-        : {})
+      ...(state.profiles[state.role] || {}),
+      name: user.fullName,
+      userId: user.userId,
+      email: user.email
     };
-    state.authName = name;
-    state.authId = userId;
-    state.authEmail = email;
+    state.authName = user.fullName;
+    state.authId = user.userId;
+    state.authEmail = user.email;
     persist();
     if (state.authMode === "register") {
       state.authMode = "login";

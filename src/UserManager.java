@@ -48,6 +48,10 @@ public class UserManager {
                     throw new InvalidRegistrationException("Passwords do not match.");
                 }
 
+                        if (password.length() < 6) {
+            throw new InvalidRegistrationException("Password must be at least 6 characters.");
+                }   
+
                 if (findUser(id) != null) {
                     throw new UserAlreadyExistsException("That user ID is already taken.");
                 }
