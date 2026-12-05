@@ -12,6 +12,68 @@ public class UserManager {
         return userCount;
     }
 
+    public User findUser(String idOrEmail) {
+        for (int i = 0; i< userCount; i++) {
+            if (users[i].getId().equals(idOrEmail) || users[i].getEmail().equals(idOrEmail)){
+
+                return users[i];
+            }
+        }
+        return null;
+    }
+
+    public User login(String idOrEmail, String password) throws InvalidLoginException {
+        User u = findUser(idOrEmail);
+
+        if (u == null || !u.checkPassword(password)) {
+            throw new InvalidLoginException("Wrong username or password");
+        }
+        return u;
+    }
+
+    public User register(String role, String id, String fullName, String email, String password, String confirmPassword)  
+
+            throws InvalidRegistrationException, UserAlreadyExistsException {
+
+                if(id.isEmpty() || fullName.isEmpty() || email.isEmpty() || password.isEmpty()) {
+
+                    throw new InvalidRegistrationException("Please fill in every box.");
+                }
+
+                if (!email.contains("@")) {
+                    throw new InvalidRegistrationException("Please enter a valid email address.");
+                }
+
+                if (!password.equals(confirmPassword)) {
+                    throw new InvalidRegistrationException("Passwords do not match.");
+                }
+
+                if (findUser(id) != null) {
+                    throw new UserAlreadyExistsException("That user ID is already taken.");
+                }
+
+                if (findUser(email) != null) {
+                    throw new UserAlreadyExistsException("That email is already registered.");
+                }
+
+                if (userCount == users.length) {
+                    throw new InvalidRegistrationException("User limit reached. Cannot register more users.");
+                }
+
+                User u;
+                if (role.equals("VOLUNTEER")) {
+                    u = new Volunteer(id, fullName, email, password, false, 0);
+                } else {
+                    u = new VisuallyImpairedUser(id, fullName, email, password);
+                }
+                addUser(u);
+                return u;
+
+                
+                }
+
+    
+
     
     
 

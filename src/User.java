@@ -6,7 +6,7 @@ public abstract class User {
 
     public User(String id, String fullName, String email, String password) {
         this.id = id;
-        this.fullName = fullName;
+        this.fullName = fullName; 
         this.email = email;
         this.password = password;
     }
