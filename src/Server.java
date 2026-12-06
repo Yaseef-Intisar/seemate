@@ -9,8 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
-// The "waiter": receives requests from the phone, passes them to the managers,
-// and sends the answer back as JSON. It checks no rules itself.
+
 public class Server {
     private UserManager userManager;
     private Path frontendFolder;
@@ -23,11 +22,11 @@ public class Server {
     public void start(int port) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
 
-        // Each address (endpoint) is connected to the method that handles it
+       
         server.createContext("/api/register", exchange -> handle(exchange, "register"));
         server.createContext("/api/login", exchange -> handle(exchange, "login"));
 
-        // Anything else: send the frontend's files (index.html, app.js, styles.css...)
+       
         server.createContext("/", this::serveFile);
 
         server.start();
@@ -35,7 +34,7 @@ public class Server {
         System.out.println("Serving the app from: " + frontendFolder.toAbsolutePath());
     }
 
-    // ---------- API endpoints ----------
+   
 
     private void handle(HttpExchange exchange, String action) throws IOException {
         addCorsHeaders(exchange);
@@ -87,17 +86,15 @@ public class Server {
         sendJson(exchange, 200, "{\"success\":true,\"user\":" + userToJson(u) + "}");
     }
 
-    // POST /api/login
-    // phone sends:   {"idOrEmail":"siti22","password":"abc456"}
-    // server replies: {"success":true,"user":{...}}  or  {"success":false,"error":"..."}
+   
     private void handleLogin(HttpExchange exchange, JsonObject json) throws IOException, InvalidLoginException {
         User u = userManager.login(json.get("idOrEmail").trim(), json.get("password"));
         sendJson(exchange, 200, "{\"success\":true,\"user\":" + userToJson(u) + "}");
     }
 
-    // ---------- Helpers ----------
+   
 
-    // Builds the user details the phone needs. The password is never sent.
+   
     private String userToJson(User u) {
         String json = "{"
                 + "\"userId\":" + JsonObject.quote(u.getId()) + ","
@@ -114,7 +111,7 @@ public class Server {
         return json + "}";
     }
 
-    // The frontend says "volunteer" / "vi"; the Java side says "VOLUNTEER" / "VISUALLY_IMPAIRED"
+   
     private String toJavaRole(String frontendRole) {
         if (frontendRole.equals("volunteer")) {
             return "VOLUNTEER";
