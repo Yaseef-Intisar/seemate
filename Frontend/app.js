@@ -684,6 +684,7 @@ function renderCapture() {
   app.innerHTML = `<section class="screen stack vi-scroll-screen">
     ${topbar(photo ? "Take a photo" : "Take a video", "vi-home")}
     <div class="capture-stage"><div class="capture-frame" aria-hidden="true"></div><p>${photo ? "Line up the item you want help with." : "Frame the scene you want to share."}</p></div>
+    <p class="muted">${photo ? "You can add up to 3 photos." : "Videos must be 10 seconds or shorter."}</p>
     <input id="media-picker" type="file" accept="${photo ? "image/*" : "video/*"}" capture="environment" ${photo ? "multiple" : ""} hidden>
     <button class="btn coral full" type="button" data-action="pick-media">${photo ? "Take photo" : "Take video"}</button>
     ${voiceAssistant()}
@@ -824,28 +825,70 @@ function back() {
   navigate(backMap[state.page] || "roles");
 }
 
-function handleFiles(files) {
+function getVideoDuration(file) {
+  const url = URL.createObjectURL(file);
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    const cleanup = () => {
+      URL.revokeObjectURL(url);
+      video.removeAttribute("src");
+    };
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      const duration = video.duration;
+      cleanup();
+      if (Number.isFinite(duration)) resolve(duration);
+      else reject(new Error("Video duration is unavailable."));
+    };
+    video.onerror = () => {
+      cleanup();
+      reject(new Error("Video metadata could not be read."));
+    };
+    video.src = url;
+  });
+}
+
+async function handleFiles(files) {
   const chosen = Array.from(files || []);
   if (!chosen.length) return;
-  const maximum = state.captureKind === "photo" ? 6 : 1;
+  const maximum = state.captureKind === "photo" ? 3 : 1;
   const available = Math.max(0, maximum - state.draftMedia.length);
   if (available === 0) {
-    showToast(state.captureKind === "photo" ? "You can add up to six photos." : "Only one video can be added.");
+    showToast(state.captureKind === "photo" ? "You can add up to three photos." : "Only one video can be added.");
     return;
   }
-  chosen.slice(0, available).forEach(file => {
+  if (chosen.length > available) showToast(`You can add up to ${maximum} ${state.captureKind === "photo" ? "photos" : "video"}.`);
+  let addedMedia = false;
+  for (const file of chosen.slice(0, available)) {
     if (state.captureKind === "photo" && !file.type.startsWith("image/")) {
       showToast("Please choose an image file.");
-      return;
+      continue;
     }
     if (state.captureKind === "video" && !file.type.startsWith("video/")) {
       showToast("Please choose a video file.");
-      return;
+      continue;
+    }
+    if (state.captureKind === "video") {
+      let duration;
+      try {
+        duration = await getVideoDuration(file);
+      } catch (error) {
+        console.warn("SeeMate could not check the selected video's duration.", error);
+        showToast("The video length could not be checked. Please choose another video.");
+        continue;
+      }
+      if (duration > 10) {
+        showToast("Videos must be 10 seconds or shorter.");
+        continue;
+      }
     }
     state.draftMedia.push({ name: file.name, kind: state.captureKind, url: URL.createObjectURL(file) });
-  });
-  state.page = "review";
-  render();
+    addedMedia = true;
+  }
+  if (addedMedia) {
+    state.page = "review";
+    render();
+  }
 }
 
 function startVoiceInput(target) {
