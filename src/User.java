@@ -2,15 +2,13 @@ public abstract class User {
     private String id;
     private String fullName;
     private String email;
-    private String passwordSalt;
-    private String passwordHash;
+    private String password;
 
-    public User(String id, String fullName, String email, String passwordSalt, String passwordHash) {
+    public User(String id, String fullName, String email, String password) {
         this.id = id;
-        this.fullName = fullName;
+        this.fullName = fullName; 
         this.email = email;
-        this.passwordSalt = passwordSalt;
-        this.passwordHash = passwordHash;
+        this.password = password;
     }
 
     public String getId() {
@@ -25,21 +23,13 @@ public abstract class User {
         return email;
     }
 
-    String getPasswordSalt() {
-        return passwordSalt;
-    }
-
-    String getPasswordHash() {
-        return passwordHash;
-    }
-
     public boolean checkPassword(String attempt) {
-        return PasswordUtil.verify(attempt, passwordSalt, passwordHash);
+        return password.equals(attempt);
     }
 
     public String getFirstName() {
         String[] parts = fullName.split(" ");
-        return parts[0];
+        return parts [0];
     }
 
     public abstract String getRole();

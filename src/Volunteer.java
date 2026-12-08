@@ -3,8 +3,8 @@ public class Volunteer extends User {
     private boolean agreedToGuidelines;
     private int peopleHelped;
 
-    public Volunteer(String id, String fullName, String email, String passwordSalt, String passwordHash, boolean agreedToGuidelines, int peopleHelped) {
-        super(id, fullName, email, passwordSalt, passwordHash);
+    public Volunteer(String id, String fullName, String email, String password, boolean agreedToGuidelines, int peopleHelped) {
+        super(id, fullName, email, password);
         this.agreedToGuidelines = agreedToGuidelines;
         this.peopleHelped = peopleHelped;
     }
