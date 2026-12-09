@@ -47,6 +47,17 @@ public class JsonObject {
         return "";
     }
 
+    public static String findString(String text, String key) {
+        int keyStart = text.indexOf("\"" + key + "\"");
+        if (keyStart == -1) {
+            return "";
+        }
+        int colon = text.indexOf(':', keyStart);
+        int valueStart = text.indexOf('"', colon + 1);
+        int valueEnd = findClosingQuote(text, valueStart + 1);
+        return unescape(text.substring(valueStart + 1, valueEnd));
+    }
+
     private static int findClosingQuote(String text, int from) {
         int i = from;
         while (i < text.length()) {
@@ -70,6 +81,8 @@ public class JsonObject {
                 char next = s.charAt(i + 1);
                 if (next == 'n') {
                     out.append('\n');
+                } else if (next == 'r') {
+                    out.append('\r');
                 } else if (next == 't') {
                     out.append('\t');
                 } else if (next == 'u' && i + 5 < s.length()) {

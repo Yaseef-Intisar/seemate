@@ -15,12 +15,14 @@ public class Server {
     private Path frontendFolder;
     private Path mediaFolder;
     private int mediaCounter = 0;
+    private AiHelper aiHelper;
 
     public Server(UserManager userManager, RequestManager requestManager) {
         this.userManager = userManager;
         this.requestManager = requestManager;
         this.frontendFolder = findFrontendFolder();
         this.mediaFolder = frontendFolder.getParent().resolve("data").resolve("media");
+        this.aiHelper = new AiHelper(mediaFolder);
     }
 
     public void start(int port) throws IOException {
@@ -42,6 +44,11 @@ public class Server {
         server.start();
         System.out.println("SeeMate server running at http://localhost:" + port);
         System.out.println("Serving the app from: " + frontendFolder.toAbsolutePath());
+        if (aiHelper.isReady()) {
+            System.out.println("AI photo descriptions: ON");
+        } else {
+            System.out.println("AI photo descriptions: OFF (no GEMINI_API_KEY found)");
+        }
     }
 
     private void handle(HttpExchange exchange, String action) throws IOException {
@@ -154,6 +161,10 @@ public class Server {
                 json.get("type").toUpperCase(),
                 json.get("description").trim(),
                 json.get("media").trim());
+
+        if (r instanceof PhotoRequest) {
+            r.setAiDescription(aiHelper.describePhotos(r.getDescription(), r.getMediaFiles()));
+        }
         requestManager.saveRequests();
 
         sendJson(exchange, 200, "{\"success\":true,\"request\":" + requestToJson(r) + "}");
@@ -240,6 +251,7 @@ public class Server {
                 + "\"userName\":" + JsonObject.quote(r.getRequesterName()) + ","
                 + "\"createdAt\":" + r.getCreatedAt() + ","
                 + "\"status\":" + JsonObject.quote(r.getStatus()) + ","
+                + "\"aiDescription\":" + JsonObject.quote(r.getAiDescription()) + ","
                 + "\"media\":[" + media + "],"
                 + "\"answers\":[" + answers + "]"
                 + "}";

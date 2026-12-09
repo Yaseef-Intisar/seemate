@@ -72,6 +72,7 @@ function fromServer(serverRequest) {
     date: new Date(serverRequest.createdAt).toLocaleDateString(),
     createdAt: serverRequest.createdAt,
     status: serverRequest.status === "OPEN" ? "waiting" : "ended",
+    aiDescription: serverRequest.aiDescription || "",
     replies: serverRequest.answers.map(answer => ({
       author: answer.volunteerName.split(" ")[0],
       volunteerId: answer.volunteerId,
@@ -431,6 +432,12 @@ function mediaArt(kind = "photo", extra = "") {
   </div>`;
 }
 
+function aiDescriptionCard(request, title) {
+  if (!request.aiDescription) return "";
+  return `<h2 class="section-title">${escapeHtml(title)}</h2>
+    ${commentCard({ author: "SeeMate AI", message: request.aiDescription, date: request.date })}`;
+}
+
 function commentCard(reply) {
   const author = reply.author || "SeeMate user";
   const initials = author.split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase();
@@ -609,6 +616,7 @@ function renderVolunteerRequest() {
     <div class="row" style="margin:16px 0 5px"><span class="tag">${request.type === "video" ? "VIDEO REQUEST" : "PICTURE REQUEST"}</span><span class="muted">${escapeHtml(request.date || "Today")}</span></div>
     <p class="muted request-description">${escapeHtml(request.description)}</p>
     <div class="row muted" style="margin:16px 0"><span>${escapeHtml(request.user || "SeeMate user")}</span><span>${request.replies.length} helped</span></div>
+    ${aiDescriptionCard(request, "AI's first look (please check it)")}
     <h2 class="section-title">Volunteer comments</h2>
     <div class="stack" id="comments">${request.replies.length ? request.replies.map(commentCard).join("") : `<div class="empty-state">No replies yet. You can be the first to help.</div>`}</div>
     ${request.status === "ended"
@@ -856,6 +864,7 @@ function renderViAnswers() {
     ${topbar("Request answers", "vi-history")}
     <h1>${request.replies.length} ${request.replies.length === 1 ? "answer" : "answers"} from volunteers</h1>
     ${requestPreview(request, true)}
+    ${aiDescriptionCard(request, "AI description (a volunteer can confirm it)")}
     <div class="request-answers">${request.replies.length ? request.replies.map(commentCard).join("") : `<div class="empty-state">Your request has been sent. Volunteer replies will appear here.</div>`}</div>
     ${request.status === "ended"
       ? `<div class="subtle-note">You marked this request as solved.</div>`
@@ -1454,7 +1463,7 @@ app.addEventListener("submit", async event => {
     const description = String(values.get("description") || "").trim();
     const sendButton = form.querySelector('button[type="submit"]');
     sendButton.disabled = true;
-    sendButton.textContent = "Sending...";
+    sendButton.textContent = state.captureKind === "photo" ? "Sending... AI is looking" : "Sending...";
     let request;
     try {
       const fileNames = [];

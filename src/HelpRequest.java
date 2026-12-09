@@ -5,6 +5,7 @@ public abstract class HelpRequest {
     private String description;
     private long createdAt;
     private String status;
+    private String aiDescription = "";
 
     private Answer[] answers = new Answer[20];
     private int answerCount = 0;
@@ -40,6 +41,14 @@ public abstract class HelpRequest {
 
     public String getStatus() {
         return status;
+    }
+
+    public String getAiDescription() {
+        return aiDescription;
+    }
+
+    public void setAiDescription(String aiDescription) {
+        this.aiDescription = aiDescription;
     }
 
     public boolean isOpen() {
@@ -90,6 +99,6 @@ public abstract class HelpRequest {
             media = media + files[i];
         }
         return getType() + "|" + id + "|" + requesterId + "|" + FileManager.clean(requesterName) + "|"
-                + FileManager.clean(description) + "|" + createdAt + "|" + status + "|" + media;
+                + FileManager.clean(description) + "|" + createdAt + "|" + status + "|" + media + "|" + FileManager.clean(aiDescription);
     }
 }

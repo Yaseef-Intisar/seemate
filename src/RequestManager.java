@@ -192,6 +192,10 @@ public class RequestManager {
                     r.close();
                 }
 
+                if (parts.length > 8) {
+                    r.setAiDescription(parts[8]);
+                }
+
                 requests[requestCount] = r;
                 requestCount++;
 
