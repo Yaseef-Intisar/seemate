@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "seemate",
+      "runtimeExecutable": "java",
+      "runtimeArgs": ["-cp", "C:/Users/yasee/AppData/Local/Temp/claude/s/474061971513/scratchpad/p2/out", "Main"],
+      "port": 8080
+    }
+  ]
+}

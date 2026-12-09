@@ -73,8 +73,19 @@ public class UserManager {
                 addUser(u);
                 return u;
 
-                
+
                 }
+
+    // A volunteer ticks "I agree" on the guidelines screen
+    public Volunteer agreeToGuidelines(String userId) throws NotAllowedException {
+        User u = findUser(userId);
+        if (!(u instanceof Volunteer)) {
+            throw new NotAllowedException("Only volunteers can agree to the guidelines.");
+        }
+        Volunteer v = (Volunteer) u;
+        v.agreeToGuidelines();
+        return v;
+    }
 
     
 

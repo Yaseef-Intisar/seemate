@@ -6,6 +6,126 @@ const STORAGE_KEY = "seemate.frontend.prototype.v1";
 const API_BASE = location.port === "8080" ? "" : "http://localhost:8080";
 const mediaByRequest = new Map();
 
+// ---------- Talking to the Java backend (requests and answers) ----------
+
+// Sends JSON to the backend and returns its reply. Throws an Error with the backend's message if it says no.
+async function api(path, data = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+  } catch (error) {
+    throw new Error("Can't reach the SeeMate server. Please check that it is running.");
+  }
+  const result = await response.json();
+  if (!result.success) throw new Error(result.error);
+  return result;
+}
+
+// Makes phone photos smaller (max 1600px, JPEG) so they upload fast and stay under 3 MB.
+async function shrinkPhoto(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    return blob || file;
+  } catch (error) {
+    return file;
+  }
+}
+
+// Uploads one photo/video and returns the file name the backend saved it as.
+async function uploadMedia(media) {
+  const body = media.kind === "photo" ? await shrinkPhoto(media.file) : media.file;
+  let response;
+  try {
+    response = await fetch(`${API_BASE}/api/upload?kind=${media.kind}`, {
+      method: "POST",
+      headers: { "Content-Type": body.type || (media.kind === "photo" ? "image/jpeg" : "video/mp4") },
+      body
+    });
+  } catch (error) {
+    throw new Error("Can't reach the SeeMate server. Please check that it is running.");
+  }
+  const result = await response.json();
+  if (!result.success) throw new Error(result.error);
+  return result.file;
+}
+
+// Turns a request from the backend into the shape the screens already use.
+function fromServer(serverRequest) {
+  const kind = serverRequest.type;
+  mediaByRequest.set(serverRequest.id, serverRequest.media.map(name => ({
+    name,
+    kind,
+    url: `${API_BASE}/media/${encodeURIComponent(name)}`
+  })));
+  const description = serverRequest.description;
+  return {
+    id: serverRequest.id,
+    type: kind,
+    title: description.length > 58 ? `${description.slice(0, 55)}...` : description,
+    description,
+    user: serverRequest.userName,
+    userId: serverRequest.userId,
+    initials: serverRequest.userName.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase(),
+    date: new Date(serverRequest.createdAt).toLocaleDateString(),
+    createdAt: serverRequest.createdAt,
+    status: serverRequest.status === "OPEN" ? "waiting" : "ended",
+    replies: serverRequest.answers.map(answer => ({
+      author: answer.volunteerName.split(" ")[0],
+      volunteerId: answer.volunteerId,
+      message: answer.text,
+      date: new Date(answer.createdAt).toLocaleDateString()
+    })),
+    mediaNames: serverRequest.media
+  };
+}
+
+function replaceRequest(updated) {
+  state.requests = state.requests.map(request => request.id === updated.id ? updated : request);
+}
+
+// Asks the backend for the latest requests (runs when opening a list screen and every 8 seconds).
+let requestsLoaded = false;
+async function refreshRequests() {
+  if (!state.role || !state.profiles[state.role] || ["welcome", "roles", "auth"].includes(state.page)) return;
+  let result;
+  try {
+    result = await api("/api/requests/list");
+  } catch (error) {
+    return;   // stay quiet while checking in the background
+  }
+  const fresh = result.requests.map(fromServer);
+  const myId = profileFor().userId;
+  if (requestsLoaded) {
+    fresh.forEach(request => {
+      const old = requestById(request.id);
+      if (!old && state.role === "volunteer" && request.status === "waiting") {
+        addNotification("volunteer", `${request.user} sent a ${request.type} request.`, request.id);
+      }
+      if (old && state.role === "vi" && request.userId === myId && request.replies.length > old.replies.length) {
+        const latest = request.replies[request.replies.length - 1];
+        addNotification("vi", `${latest.author} answered your ${request.type} request.`, request.id);
+      }
+    });
+  }
+  requestsLoaded = true;
+  const oldServerRequests = state.requests.filter(request => request.type !== "video-call");
+  const changed = JSON.stringify(fresh) !== JSON.stringify(oldServerRequests);
+  state.requests = [...fresh, ...state.requests.filter(request => request.type === "video-call")];
+  persist();
+  if (changed && ["v-home", "v-history", "vi-history", "vi-answers", "profile"].includes(state.page)) render();
+  else renderNotificationBar();
+}
+
 const demoRequests = [
   {
     id: "demo-photo-1",
@@ -464,9 +584,10 @@ function renderAuth() {
 }
 
 function renderVolunteerHome() {
-  const requests = state.requests.filter(request => request.type === "photo" || request.type === "video");
+  const allRequests = state.requests.filter(request => request.type === "photo" || request.type === "video");
+  const requests = allRequests.filter(request => request.status !== "ended");
   const volunteerId = profileFor("volunteer").userId;
-  const helped = requests.reduce((sum, request) => sum + request.replies.filter(reply => reply.volunteerId === volunteerId).length, 0);
+  const helped = allRequests.reduce((sum, request) => sum + request.replies.filter(reply => reply.volunteerId === volunteerId).length, 0);
   app.className = "app-shell";
   app.innerHTML = `<section class="screen">
     ${topbar("Picture Request", "v-home")}
@@ -498,7 +619,9 @@ function renderVolunteerRequest() {
     <div class="row muted" style="margin:16px 0"><span>${escapeHtml(request.user || "SeeMate user")}</span><span>${request.replies.length} helped</span></div>
     <h2 class="section-title">Volunteer comments</h2>
     <div class="stack" id="comments">${request.replies.length ? request.replies.map(commentCard).join("") : `<div class="empty-state">No replies yet. You can be the first to help.</div>`}</div>
-    <form class="reply-box" data-form="reply"><input name="message" aria-label="Write a reply" placeholder="Help him/her" required maxlength="500"><button class="icon-button" type="button" data-action="dictate" data-target="reply" aria-label="Record a voice message">${navIcon("microphone")}</button><button class="btn small teal" type="submit">Send</button></form>
+    ${request.status === "ended"
+      ? `<div class="empty-state">This request has been marked as solved.</div>`
+      : `<form class="reply-box" data-form="reply"><input name="message" aria-label="Write a reply" placeholder="Help him/her" required maxlength="500"><button class="icon-button" type="button" data-action="dictate" data-target="reply" aria-label="Record a voice message">${navIcon("microphone")}</button><button class="btn small teal" type="submit">Send</button></form>`}
   </section>${bottomNav("v-home", "volunteer")}`;
 }
 
@@ -742,6 +865,9 @@ function renderViAnswers() {
     <h1>${request.replies.length} ${request.replies.length === 1 ? "answer" : "answers"} from volunteers</h1>
     ${requestPreview(request, true)}
     <div class="request-answers">${request.replies.length ? request.replies.map(commentCard).join("") : `<div class="empty-state">Your request has been sent. Volunteer replies will appear here.</div>`}</div>
+    ${request.status === "ended"
+      ? `<div class="subtle-note">You marked this request as solved.</div>`
+      : `<button class="btn teal full" type="button" data-action="close-request" data-id="${escapeHtml(request.id)}">Mark as solved</button>`}
     <button class="btn full" type="button" data-action="vi-history">Back to my requests</button>
     ${voiceAssistant()}
   </section>`;
@@ -801,6 +927,7 @@ function navigate(page) {
   }
   state.page = page;
   render();
+  if (["v-home", "v-history", "vi-history", "vi-answers", "profile"].includes(page)) refreshRequests();
 }
 
 function back() {
@@ -882,7 +1009,7 @@ async function handleFiles(files) {
         continue;
       }
     }
-    state.draftMedia.push({ name: file.name, kind: state.captureKind, url: URL.createObjectURL(file) });
+    state.draftMedia.push({ name: file.name, kind: state.captureKind, url: URL.createObjectURL(file), file });
     addedMedia = true;
   }
   if (addedMedia) {
@@ -925,6 +1052,20 @@ function startVoiceInput(target) {
     document.querySelectorAll(".voice-assistant.listening").forEach(button => button.classList.remove("listening"));
   };
   recognition.start();
+}
+
+// The visually impaired user taps "Mark as solved"
+async function closeRequest(requestId) {
+  try {
+    const result = await api("/api/requests/close", { requestId, userId: profileFor("vi").userId });
+    replaceRequest(fromServer(result.request));
+  } catch (error) {
+    showToast(error.message);
+    return;
+  }
+  persist();
+  render();
+  showToast("Request marked as solved.");
 }
 
 function stopVoiceInput() {
@@ -1102,7 +1243,11 @@ app.addEventListener("click", event => {
     case "change-password":
       navigate("change-password");
       break;
+    case "close-request":
+      closeRequest(target.dataset.id);
+      break;
     case "sign-out":
+      requestsLoaded = false;
       state.role = "";
       state.page = "roles";
       render();
@@ -1263,11 +1408,14 @@ app.addEventListener("submit", async event => {
     state.authId = user.userId;
     state.authEmail = user.email;
     persist();
+    requestsLoaded = false;
     if (state.authMode === "register") {
       state.authMode = "login";
       state.authPasswordMismatch = false;
       render();
       showToast("Registration complete. Please log in.");
+    } else if (state.role === "volunteer" && user.agreedToGuidelines) {
+      navigate("v-home");
     } else if (state.role === "volunteer") {
       state.guidelineRequired = true;
       state.guidelineReturn = "v-home";
@@ -1281,6 +1429,12 @@ app.addEventListener("submit", async event => {
   if (form.dataset.form === "guidelines-agreement") {
     const agreement = form.querySelector("#guidelines-agree");
     if (!agreement?.checked) return;
+    try {
+      await api("/api/volunteer/agree", { userId: profileFor("volunteer").userId });
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
     state.profiles.volunteer = { ...profileFor("volunteer"), guidelinesAccepted: true };
     state.guidelineRequired = false;
     persist();
@@ -1293,9 +1447,12 @@ app.addEventListener("submit", async event => {
     const message = String(values.get("message") || "").trim();
     if (!request || !message) return;
     const profile = profileFor("volunteer");
-    request.replies.push({ author: profile.name.split(" ")[0], volunteerId: profile.userId, message, date: "Today" });
-    if (request.type === "photo") {
-      addNotification("vi", `${profile.name} commented on your photo request.`, request.id);
+    try {
+      const result = await api("/api/requests/answer", { requestId: request.id, volunteerId: profile.userId, text: message });
+      replaceRequest(fromServer(result.request));
+    } catch (error) {
+      showToast(error.message);
+      return;
     }
     persist();
     showToast("Your response was added to the request.");
@@ -1306,23 +1463,31 @@ app.addEventListener("submit", async event => {
   if (form.dataset.form === "send-request") {
     const profile = profileFor("vi");
     const description = String(values.get("description") || "").trim();
-    const request = {
-      id: `request-${Date.now()}`,
-      type: state.captureKind,
-      title: description.length > 58 ? `${description.slice(0, 55)}...` : description,
-      description,
-      user: profile.name,
-      userId: profile.userId,
-      initials: profile.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase(),
-      date: new Date().toLocaleDateString(),
-      createdAt: Date.now(),
-      status: "waiting",
-      replies: [],
-      mediaNames: state.draftMedia.map(media => media.name)
-    };
-    mediaByRequest.set(request.id, state.draftMedia.map(media => ({ ...media })));
+    const sendButton = form.querySelector('button[type="submit"]');
+    sendButton.disabled = true;
+    sendButton.textContent = "Sending...";
+    let request;
+    try {
+      // 1. upload each photo/video, 2. create the request with the saved file names
+      const fileNames = [];
+      for (const media of state.draftMedia) {
+        fileNames.push(await uploadMedia(media));
+      }
+      const result = await api("/api/requests/create", {
+        userId: profile.userId,
+        type: state.captureKind,
+        description,
+        media: fileNames.join(",")
+      });
+      request = fromServer(result.request);
+    } catch (error) {
+      showToast(error.message);
+      sendButton.disabled = false;
+      sendButton.textContent = "Send request";
+      return;
+    }
+    state.draftMedia.forEach(media => media.url && URL.revokeObjectURL(media.url));
     state.requests.unshift(request);
-    addNotification("volunteer", `${profile.name} sent a ${state.captureKind} request.`, request.id);
     persist();
     state.activeRequestId = request.id;
     state.draftMedia = [];
@@ -1377,3 +1542,4 @@ app.addEventListener("submit", async event => {
 });
 
 render();
+setInterval(refreshRequests, 8000);

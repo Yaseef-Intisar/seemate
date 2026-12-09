@@ -3,8 +3,9 @@ public class Main {
         System.out.println("SeeMate backend starting...");
 
         UserManager userManager = new UserManager();
+        RequestManager requestManager = new RequestManager(userManager);
 
-        Server server = new Server(userManager);
+        Server server = new Server(userManager, requestManager);
         server.start(8080);
     }
 }
