@@ -860,6 +860,10 @@ h2 {
   line-height: 1.5;
 }
 
+.comment .read-aloud {
+  margin-top: 10px;
+}
+
 .reply-box {
   position: sticky;
   bottom: 86px;

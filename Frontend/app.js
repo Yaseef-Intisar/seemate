@@ -2,6 +2,7 @@ const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
 const STORAGE_KEY = "seemate.frontend.prototype.v1";
 const API_BASE = location.port === "8080" ? "" : "http://localhost:8080";
+const READ_ALOUD_KEY = "seemate.readAloud";
 const mediaByRequest = new Map();
 
 
@@ -107,6 +108,7 @@ async function refreshRequests() {
       if (old && state.role === "vi" && request.userId === myId && request.replies.length > old.replies.length) {
         const latest = request.replies[request.replies.length - 1];
         addNotification("vi", `${latest.author} answered your ${request.type} request.`, request.id);
+        autoSpeak(`${latest.author} answered your ${request.type} request. ${latest.author} says: ${latest.message}`);
       }
     });
   }
@@ -233,6 +235,43 @@ function showToast(message) {
   toast.classList.add("visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 3000);
+}
+
+function readAloudOn() {
+  return localStorage.getItem(READ_ALOUD_KEY) !== "off";
+}
+
+function speak(text, interrupt = true) {
+  if (!("speechSynthesis" in window)) {
+    showToast("Reading aloud is not supported in this browser.");
+    return;
+  }
+  if (interrupt) window.speechSynthesis.cancel();
+  const words = new SpeechSynthesisUtterance(text);
+  words.lang = navigator.language || "en-US";
+  words.rate = 0.95;
+  window.speechSynthesis.speak(words);
+}
+
+function autoSpeak(text) {
+  if (state.role === "vi" && readAloudOn() && "speechSynthesis" in window) speak(text, false);
+}
+
+function unlockSpeech() {
+  if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+}
+
+function readAloudButton(text, label) {
+  return `<button class="btn small read-aloud" type="button" data-action="read-aloud" data-text="${escapeHtml(text)}" aria-label="${escapeHtml(label)}"><span aria-hidden="true">🔊</span> Read aloud</button>`;
+}
+
+function requestSpeech(request) {
+  const ending = /[.!?]$/.test(request.description) ? " " : ". ";
+  let text = `Your ${request.type} request: ${request.description}${ending}`;
+  if (request.aiDescription) text += `SeeMate AI says: ${request.aiDescription} `;
+  if (!request.replies.length) return `${text}No volunteer answers yet.`;
+  text += request.replies.length === 1 ? "1 volunteer answer. " : `${request.replies.length} volunteer answers. `;
+  return text + request.replies.map(reply => `${reply.author} says: ${reply.message}`).join(" ");
 }
 
 function validPassword(password) {
@@ -445,6 +484,7 @@ function commentCard(reply) {
   return `<article class="comment">
     <div class="comment-header"><div class="avatar comment-avatar" aria-hidden="true">${escapeHtml(initials)}</div><div class="comment-author"><strong>${label}</strong><small class="muted">${escapeHtml(reply.date || "Today")}</small></div></div>
     <p>${escapeHtml(reply.message)}</p>
+    ${state.role === "vi" && !reply.quiet ? readAloudButton(`${author} says: ${reply.message}`, `Read aloud the message from ${author}`) : ""}
   </article>`;
 }
 
@@ -691,7 +731,7 @@ function renderProfile() {
     ${isVolunteer ? `<h2 class="section-title">Account &amp; support</h2><div class="menu-list">
       <button class="menu-item" type="button" data-action="navigate" data-page="guidelines">Volunteer guidelines <span class="menu-arrow" aria-hidden="true">${navIcon("chevron-right")}</span></button>
       <button class="menu-item" type="button" data-action="change-password">Change password <span class="menu-arrow" aria-hidden="true">${navIcon("chevron-right")}</span></button>
-    </div>` : `<h2 class="section-title">Account</h2><div class="menu-list"><button class="menu-item" type="button" data-action="change-password">Change password <span class="menu-arrow" aria-hidden="true">${navIcon("chevron-right")}</span></button></div>`}
+    </div>` : `<h2 class="section-title">Account</h2><div class="menu-list"><button class="menu-item" type="button" data-action="toggle-read-aloud" aria-pressed="${readAloudOn()}">Read aloud automatically: ${readAloudOn() ? "On" : "Off"} <span class="menu-arrow" aria-hidden="true">${navIcon("chevron-right")}</span></button><button class="menu-item" type="button" data-action="change-password">Change password <span class="menu-arrow" aria-hidden="true">${navIcon("chevron-right")}</span></button></div>`}
     <div class="spacer"></div><button class="btn coral full" type="button" data-action="sign-out">Log out</button>
   </section>${viVoiceAssistant()}${bottomNav("profile", state.role)}`;
 }
@@ -796,7 +836,7 @@ function renderViHome() {
       <button class="role-card vi-action-video" type="button" data-action="capture" data-kind="video">Take video</button>
     </div>
     <button class="role-card vi-video-call" type="button" data-action="start-video-call">Video call</button>
-    <div class="subtle-note">You can hold the voice assistant button and speak a command. Voice input depends on browser support.</div>
+    <div class="subtle-note">Hold the button below and speak a command. Say "help" to hear what you can do.</div>
     ${voiceAssistant("Hold to speak to SeeMate")}
   </section>${bottomNav("vi-home", "vi")}`;
 }
@@ -863,6 +903,7 @@ function renderViAnswers() {
   app.innerHTML = `<section class="screen stack vi-scroll-screen">
     ${topbar("Request answers", "vi-history")}
     <h1>${request.replies.length} ${request.replies.length === 1 ? "answer" : "answers"} from volunteers</h1>
+    <button class="btn teal full" type="button" data-action="read-aloud" data-text="${escapeHtml(requestSpeech(request))}"><span aria-hidden="true">🔊</span> Read everything aloud</button>
     ${requestPreview(request, true)}
     ${aiDescriptionCard(request, "AI description (a volunteer can confirm it)")}
     <div class="request-answers">${request.replies.length ? request.replies.map(commentCard).join("") : `<div class="empty-state">Your request has been sent. Volunteer replies will appear here.</div>`}</div>
@@ -875,13 +916,12 @@ function renderViAnswers() {
 }
 
 function renderAssistant() {
-  const request = requestById(state.activeRequestId);
+  const loggedIn = state.role === "vi" && Boolean(state.profiles.vi);
   app.className = "app-shell";
   app.innerHTML = `<section class="screen stack vi-scroll-screen">
     ${topbar("SeeMate Assistant", "vi-home")}
-    ${request ? mediaArt(request.type, "detail-media") : `<div class="panel">Voice assistant</div>`}
-    ${commentCard({ author: "Your instruction", message: state.assistantInstruction || "Tell SeeMate what you would like help with." })}
-    ${commentCard({ author: "SeeMate Assistant", message: "Voice input is ready. Image interpretation and AI responses will be connected in a later version." })}
+    ${commentCard({ author: "You said", message: state.assistantInstruction || "Hold the button below and say a command.", quiet: true })}
+    ${commentCard({ author: "SeeMate Assistant", message: state.assistantReply || voiceHelpText(loggedIn) })}
     <button class="btn full" type="button" data-action="vi-home">Back to home</button>
     ${voiceAssistant()}
   </section>`;
@@ -1039,12 +1079,10 @@ function startVoiceInput(target) {
     if (targetElement) {
       targetElement.value = `${targetElement.value ? `${targetElement.value} ` : ""}${transcript}`.trim();
       targetElement.dispatchEvent(new Event("input", { bubbles: true }));
+      showToast("Voice message captured.");
     } else {
-      state.assistantInstruction = transcript;
-      state.page = "assistant";
-      render();
+      voiceCommand(transcript);
     }
-    showToast("Voice message captured.");
   };
   recognition.onerror = event => {
     if (event.error !== "aborted" && event.error !== "no-speech") showToast("Voice input could not start. Please try again.");
@@ -1070,6 +1108,104 @@ async function closeRequest(requestId) {
 
 function stopVoiceInput() {
   if (recognition) recognition.stop();
+}
+
+function voiceHelpText(loggedIn) {
+  return loggedIn
+    ? "You can say: take a photo, take a video, video call, my requests, read my answers, mark as solved, go home, or profile."
+    : "You can say: visually impaired user, or volunteer.";
+}
+
+function myRequests() {
+  const myId = profileFor("vi").userId;
+  return state.requests.filter(request => request.userId === myId && request.type !== "video-call");
+}
+
+function answerVoice(heard, reply, showAssistant) {
+  state.assistantInstruction = heard;
+  state.assistantReply = reply;
+  if (showAssistant) navigate("assistant");
+  if (readAloudOn()) speak(reply);
+  else showToast(reply);
+}
+
+function voiceCommand(heard) {
+  const said = heard.toLowerCase();
+  const loggedIn = state.role === "vi" && !["welcome", "roles", "auth"].includes(state.page);
+
+  if (said.includes("help")) {
+    answerVoice(heard, voiceHelpText(loggedIn), true);
+    return;
+  }
+
+  if (!loggedIn) {
+    if (said.includes("visual") || said.includes("impaired") || said.includes("blind")) {
+      state.role = "vi";
+      state.authMode = "register";
+      navigate("auth");
+      answerVoice(heard, "Visually impaired user selected. Create an account, or choose log in if you already have one.", false);
+    } else if (said.includes("volunteer")) {
+      state.role = "volunteer";
+      state.authMode = "register";
+      navigate("auth");
+      answerVoice(heard, "Volunteer selected. Create an account, or choose log in if you already have one.", false);
+    } else {
+      answerVoice(heard, `Sorry, I didn't catch that. ${voiceHelpText(false)}`, true);
+    }
+    return;
+  }
+
+  if (said.includes("call")) {
+    navigate("vi-home");
+    app.querySelector('[data-action="start-video-call"]')?.click();
+    answerVoice(heard, "Starting a video call. Please wait for a volunteer to join.", false);
+  } else if (said.includes("photo") || said.includes("picture")) {
+    state.captureKind = "photo";
+    state.draftMedia = [];
+    navigate("capture");
+    answerVoice(heard, "Camera ready. Tap the big Take photo button near the bottom of the screen.", false);
+    document.querySelector("#media-picker")?.click();
+  } else if (said.includes("video")) {
+    state.captureKind = "video";
+    state.draftMedia = [];
+    navigate("capture");
+    answerVoice(heard, "Video camera ready. Tap the big Take video button near the bottom of the screen.", false);
+    document.querySelector("#media-picker")?.click();
+  } else if (said.includes("read") || said.includes("answer")) {
+    const request = state.page === "vi-answers" ? requestById(state.activeRequestId) : myRequests()[0];
+    if (!request) {
+      answerVoice(heard, "You have no requests yet. Say take a photo to ask for help.", false);
+      return;
+    }
+    state.activeRequestId = request.id;
+    navigate("vi-answers");
+    answerVoice(heard, requestSpeech(request), false);
+  } else if (said.includes("solved") || said.includes("close") || said.includes("finish")) {
+    const request = state.page === "vi-answers" ? requestById(state.activeRequestId) : null;
+    if (!request) {
+      answerVoice(heard, "Open a request first, then say mark as solved.", false);
+    } else if (request.status === "ended") {
+      answerVoice(heard, "This request is already marked as solved.", false);
+    } else {
+      closeRequest(request.id);
+      answerVoice(heard, "Marking this request as solved.", false);
+    }
+  } else if (said.includes("request") || said.includes("history")) {
+    const mine = myRequests();
+    const waiting = mine.filter(request => request.status === "waiting").length;
+    navigate("vi-history");
+    answerVoice(heard, mine.length
+      ? `You have ${mine.length} ${mine.length === 1 ? "request" : "requests"}. ${waiting} still open. Say read my answers to hear the newest one.`
+      : "You have no requests yet. Say take a photo to ask for help.", false);
+  } else if (said.includes("home")) {
+    navigate("vi-home");
+    answerVoice(heard, "Home. You can say take a photo, take a video, or video call.", false);
+  } else if (said.includes("profile") || said.includes("setting")) {
+    navigate("profile");
+    answerVoice(heard, "Profile. Here you can turn read aloud on or off, or log out.", false);
+  } else {
+    answerVoice(heard, `Sorry, I didn't catch that. ${voiceHelpText(true)}`, true);
+  }
 }
 
 app.addEventListener("click", event => {
@@ -1246,7 +1382,18 @@ app.addEventListener("click", event => {
     case "close-request":
       closeRequest(target.dataset.id);
       break;
+    case "read-aloud":
+      speak(target.dataset.text);
+      break;
+    case "toggle-read-aloud":
+      localStorage.setItem(READ_ALOUD_KEY, readAloudOn() ? "off" : "on");
+      if (readAloudOn()) speak("Read aloud is on.");
+      else if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      showToast(readAloudOn() ? "Read aloud is on." : "Read aloud is off.");
+      render();
+      break;
     case "sign-out":
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       requestsLoaded = false;
       state.role = "";
       state.page = "roles";
@@ -1464,6 +1611,7 @@ app.addEventListener("submit", async event => {
     const sendButton = form.querySelector('button[type="submit"]');
     sendButton.disabled = true;
     sendButton.textContent = state.captureKind === "photo" ? "Sending... AI is looking" : "Sending...";
+    unlockSpeech();
     let request;
     try {
       const fileNames = [];
@@ -1491,6 +1639,9 @@ app.addEventListener("submit", async event => {
     state.page = "vi-answers";
     render();
     showToast("Your request has been sent to volunteers.");
+    autoSpeak(request.aiDescription
+      ? `Your request has been sent. SeeMate AI says: ${request.aiDescription}`
+      : "Your request has been sent to volunteers.");
     return;
   }
 
