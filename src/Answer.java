@@ -1,4 +1,3 @@
-// One volunteer's answer to a help request.
 public class Answer {
     private String volunteerId;
     private String volunteerName;

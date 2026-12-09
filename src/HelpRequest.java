@@ -1,14 +1,11 @@
-// The parent of every kind of help request, just like User is the parent of every kind of user.
-// A request starts OPEN and becomes CLOSED when the person who sent it marks it as solved.
 public abstract class HelpRequest {
     private String id;
     private String requesterId;
     private String requesterName;
     private String description;
-    private long createdAt;          // the time it was sent, in milliseconds
+    private long createdAt;
     private String status;
 
-    // the volunteers' answers to this request (array + counter, like the users array)
     private Answer[] answers = new Answer[20];
     private int answerCount = 0;
 
@@ -53,8 +50,6 @@ public abstract class HelpRequest {
         status = "CLOSED";
     }
 
-    // ---------- Answers ----------
-
     public boolean hasRoomForAnswer() {
         return answerCount < answers.length;
     }
@@ -72,7 +67,6 @@ public abstract class HelpRequest {
         return answers[index];
     }
 
-    // Has this volunteer already answered? (each volunteer answers a request once)
     public boolean hasAnswerFrom(String volunteerId) {
         for (int i = 0; i < answerCount; i++) {
             if (answers[i].getVolunteerId().equals(volunteerId)) {
@@ -82,7 +76,6 @@ public abstract class HelpRequest {
         return false;
     }
 
-    // Each child decides these (polymorphism, like getRole() in User)
     public abstract String getType();
 
     public abstract String[] getMediaFiles();

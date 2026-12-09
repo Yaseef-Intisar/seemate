@@ -1,10 +1,8 @@
-// Stores every help request and checks the rules for sending, answering and closing them.
-// Works like UserManager: an array + a counter, and a custom exception for every broken rule.
 public class RequestManager {
     private HelpRequest[] requests = new HelpRequest[200];
     private int requestCount = 0;
-    private int nextNumber = 1;              // used to make ids: REQ1, REQ2, ...
-    private UserManager userManager;         // to look up who is asking / answering
+    private int nextNumber = 1;
+    private UserManager userManager;
 
     public RequestManager(UserManager userManager) {
         this.userManager = userManager;
@@ -27,8 +25,6 @@ public class RequestManager {
         return null;
     }
 
-    // Checks one uploaded photo/video before it is saved.
-    // kind is "PHOTO" or "VIDEO"; fileType is what the phone says it is, e.g. "image/jpeg"
     public void checkMedia(String kind, String fileType, int sizeInBytes) throws InvalidMediaException {
         int oneMB = 1024 * 1024;
 
@@ -52,8 +48,6 @@ public class RequestManager {
         }
     }
 
-    // A visually impaired user sends a new request.
-    // mediaFiles is the saved file names joined by commas, e.g. "media-1.jpg,media-2.jpg"
     public HelpRequest createRequest(String userId, String type, String description, String mediaFiles)
             throws NotAllowedException, InvalidRequestException, InvalidMediaException {
 
@@ -79,7 +73,7 @@ public class RequestManager {
         if (type.equals("PHOTO")) {
             PhotoRequest p = new PhotoRequest(id, u.getId(), u.getFullName(), description, now);
             for (int i = 0; i < files.length; i++) {
-                p.addPhoto(files[i]);          // throws if there are more than 3
+                p.addPhoto(files[i]);
             }
             r = p;
         } else if (type.equals("VIDEO")) {
@@ -97,7 +91,6 @@ public class RequestManager {
         return r;
     }
 
-    // A volunteer answers a request.
     public HelpRequest addAnswer(String requestId, String volunteerId, String text)
             throws NotAllowedException, RequestNotFoundException, RequestClosedException,
                    InvalidRequestException, DuplicateAnswerException {
@@ -133,7 +126,6 @@ public class RequestManager {
         return r;
     }
 
-    // The person who sent the request marks it as solved.
     public HelpRequest closeRequest(String requestId, String userId)
             throws RequestNotFoundException, NotAllowedException, RequestClosedException {
 

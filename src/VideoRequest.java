@@ -1,4 +1,3 @@
-// A request with one short video (10 seconds or less, checked by the phone).
 public class VideoRequest extends HelpRequest {
     private String videoFile;
 

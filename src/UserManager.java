@@ -76,7 +76,6 @@ public class UserManager {
 
                 }
 
-    // A volunteer ticks "I agree" on the guidelines screen
     public Volunteer agreeToGuidelines(String userId) throws NotAllowedException {
         User u = findUser(userId);
         if (!(u instanceof Volunteer)) {

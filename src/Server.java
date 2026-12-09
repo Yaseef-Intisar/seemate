@@ -9,13 +9,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
-
 public class Server {
     private UserManager userManager;
     private RequestManager requestManager;
     private Path frontendFolder;
-    private Path mediaFolder;          // where uploaded photos and videos are saved
-    private int mediaCounter = 0;      // helps give every uploaded file a different name
+    private Path mediaFolder;
+    private int mediaCounter = 0;
 
     public Server(UserManager userManager, RequestManager requestManager) {
         this.userManager = userManager;
@@ -27,19 +26,16 @@ public class Server {
     public void start(int port) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
 
-        // Phase 1: accounts
         server.createContext("/api/register", exchange -> handle(exchange, "register"));
         server.createContext("/api/login", exchange -> handle(exchange, "login"));
         server.createContext("/api/volunteer/agree", exchange -> handle(exchange, "agree"));
 
-        // Phase 2: requests and answers
         server.createContext("/api/upload", exchange -> handle(exchange, "upload"));
         server.createContext("/api/requests/create", exchange -> handle(exchange, "create"));
         server.createContext("/api/requests/list", exchange -> handle(exchange, "list"));
         server.createContext("/api/requests/answer", exchange -> handle(exchange, "answer"));
         server.createContext("/api/requests/close", exchange -> handle(exchange, "close"));
 
-        // Uploaded photos/videos, and the frontend's own files
         server.createContext("/media/", this::serveMedia);
         server.createContext("/", this::serveFile);
 
@@ -52,7 +48,7 @@ public class Server {
         addCorsHeaders(exchange);
         String method = exchange.getRequestMethod();
 
-        if (method.equals("OPTIONS")) {          // the browser asking "may I send this?"
+        if (method.equals("OPTIONS")) {
             sendJson(exchange, 204, "");
             return;
         }
@@ -65,7 +61,7 @@ public class Server {
 
         try {
             if (action.equals("upload")) {
-                handleUpload(exchange, body);    // a photo/video file, not JSON
+                handleUpload(exchange, body);
                 return;
             }
 
@@ -87,25 +83,19 @@ public class Server {
             }
         } catch (InvalidRegistrationException | UserAlreadyExistsException | InvalidRequestException
                  | InvalidMediaException | RequestClosedException | DuplicateAnswerException e) {
-            sendError(exchange, 400, e.getMessage());   // what was sent breaks a rule
+            sendError(exchange, 400, e.getMessage());
         } catch (InvalidLoginException e) {
-            sendError(exchange, 401, e.getMessage());   // wrong username or password
+            sendError(exchange, 401, e.getMessage());
         } catch (NotAllowedException e) {
-            sendError(exchange, 403, e.getMessage());   // this user may not do that
+            sendError(exchange, 403, e.getMessage());
         } catch (RequestNotFoundException e) {
-            sendError(exchange, 404, e.getMessage());   // no request with that id
+            sendError(exchange, 404, e.getMessage());
         } catch (RuntimeException e) {
             e.printStackTrace();
             sendError(exchange, 500, "Something went wrong on the server.");
         }
     }
 
-    // ---------- Phase 1: accounts ----------
-
-    // POST /api/register
-    // phone sends:   {"role":"volunteer","userId":"aiman01","fullName":"Aiman Hakim",
-    //                 "email":"aiman@example.com","password":"pass123","confirmPassword":"pass123"}
-    // server replies: {"success":true,"user":{...}}  or  {"success":false,"error":"..."}
     private void handleRegister(HttpExchange exchange, JsonObject json)
             throws IOException, InvalidRegistrationException, UserAlreadyExistsException {
 
@@ -120,25 +110,16 @@ public class Server {
         sendJson(exchange, 200, "{\"success\":true,\"user\":" + userToJson(u) + "}");
     }
 
-    // POST /api/login
-    // phone sends:   {"idOrEmail":"siti22","password":"abc456"}
     private void handleLogin(HttpExchange exchange, JsonObject json) throws IOException, InvalidLoginException {
         User u = userManager.login(json.get("idOrEmail").trim(), json.get("password"));
         sendJson(exchange, 200, "{\"success\":true,\"user\":" + userToJson(u) + "}");
     }
 
-    // POST /api/volunteer/agree
-    // phone sends:   {"userId":"aiman01"}
     private void handleAgree(HttpExchange exchange, JsonObject json) throws IOException, NotAllowedException {
         Volunteer v = userManager.agreeToGuidelines(json.get("userId"));
         sendJson(exchange, 200, "{\"success\":true,\"user\":" + userToJson(v) + "}");
     }
 
-    // ---------- Phase 2: requests and answers ----------
-
-    // POST /api/upload?kind=photo   (or kind=video)
-    // phone sends:   the photo/video file itself
-    // server replies: {"success":true,"file":"media-1733700000000-1.jpg"}
     private void handleUpload(HttpExchange exchange, byte[] fileBytes) throws IOException, InvalidMediaException {
         String query = exchange.getRequestURI().getQuery();
         String kind = "PHOTO";
@@ -160,10 +141,6 @@ public class Server {
         sendJson(exchange, 200, "{\"success\":true,\"file\":" + JsonObject.quote(fileName) + "}");
     }
 
-    // POST /api/requests/create
-    // phone sends:   {"userId":"siti22","type":"photo","description":"What is this?",
-    //                 "media":"media-1.jpg,media-2.jpg"}
-    // server replies: {"success":true,"request":{...}}
     private void handleCreate(HttpExchange exchange, JsonObject json)
             throws IOException, NotAllowedException, InvalidRequestException, InvalidMediaException {
 
@@ -176,9 +153,6 @@ public class Server {
         sendJson(exchange, 200, "{\"success\":true,\"request\":" + requestToJson(r) + "}");
     }
 
-    // POST /api/requests/list
-    // phone sends:   {}
-    // server replies: {"success":true,"requests":[{...},{...}]}   (newest first)
     private void handleList(HttpExchange exchange) throws IOException {
         String list = "";
         for (int i = requestManager.getRequestCount() - 1; i >= 0; i--) {
@@ -190,9 +164,6 @@ public class Server {
         sendJson(exchange, 200, "{\"success\":true,\"requests\":[" + list + "]}");
     }
 
-    // POST /api/requests/answer
-    // phone sends:   {"requestId":"REQ1","volunteerId":"aiman01","text":"It is a red mug."}
-    // server replies: {"success":true,"request":{...}}
     private void handleAnswer(HttpExchange exchange, JsonObject json)
             throws IOException, NotAllowedException, RequestNotFoundException, RequestClosedException,
                    InvalidRequestException, DuplicateAnswerException {
@@ -205,17 +176,12 @@ public class Server {
         sendJson(exchange, 200, "{\"success\":true,\"request\":" + requestToJson(r) + "}");
     }
 
-    // POST /api/requests/close
-    // phone sends:   {"requestId":"REQ1","userId":"siti22"}
-    // server replies: {"success":true,"request":{...}}
     private void handleClose(HttpExchange exchange, JsonObject json)
             throws IOException, RequestNotFoundException, NotAllowedException, RequestClosedException {
 
         HelpRequest r = requestManager.closeRequest(json.get("requestId"), json.get("userId"));
         sendJson(exchange, 200, "{\"success\":true,\"request\":" + requestToJson(r) + "}");
     }
-
-    // ---------- Turning objects into JSON ----------
 
     private String userToJson(User u) {
         String json = "{"
@@ -233,8 +199,6 @@ public class Server {
         return json + "}";
     }
 
-    // {"id":"REQ1","type":"photo","description":"...","userId":"siti22","userName":"Siti Aminah",
-    //  "createdAt":1733700000000,"status":"OPEN","media":["media-1.jpg"],"answers":[{...}]}
     private String requestToJson(HelpRequest r) {
         String media = "";
         String[] files = r.getMediaFiles();
@@ -272,9 +236,6 @@ public class Server {
                 + "}";
     }
 
-    // ---------- Small helpers ----------
-
-    // The frontend says "volunteer" / "vi"; the Java side says "VOLUNTEER" / "VISUALLY_IMPAIRED"
     private String toJavaRole(String frontendRole) {
         if (frontendRole.equals("volunteer")) {
             return "VOLUNTEER";
@@ -289,7 +250,6 @@ public class Server {
         return "vi";
     }
 
-    // "image/jpeg" -> "jpg", "video/mp4" -> "mp4", ...
     private String fileExtension(String fileType) {
         if (fileType.startsWith("image/png")) return "png";
         if (fileType.startsWith("image/webp")) return "webp";
@@ -317,17 +277,12 @@ public class Server {
         exchange.close();
     }
 
-    // Lets the frontend call the API even when it's opened from a different address
-    // (for example VS Code's Live Server on port 5500)
     private void addCorsHeaders(HttpExchange exchange) {
         exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
     }
 
-    // ---------- Sending files ----------
-
-    // GET /index.html, /app.js, /styles.css ...
     private void serveFile(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
         if (path.equals("/")) {
@@ -336,7 +291,6 @@ public class Server {
         sendFileFrom(exchange, frontendFolder, path.substring(1));
     }
 
-    // GET /media/media-1733700000000-1.jpg  (an uploaded photo or video)
     private void serveMedia(HttpExchange exchange) throws IOException {
         addCorsHeaders(exchange);
         String name = exchange.getRequestURI().getPath().substring("/media/".length());
@@ -346,7 +300,6 @@ public class Server {
     private void sendFileFrom(HttpExchange exchange, Path folder, String name) throws IOException {
         Path file = folder.resolve(name).normalize();
 
-        // Safety: never send files from outside the folder
         if (!file.startsWith(folder) || !Files.isRegularFile(file)) {
             byte[] notFound = "Not found".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(404, notFound.length);
@@ -359,7 +312,6 @@ public class Server {
         exchange.getResponseHeaders().set("Content-Type", contentType(file.toString()));
         exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
 
-        // Phones (especially iPhones) ask for videos in pieces: "Range: bytes=0-1000"
         String range = exchange.getRequestHeaders().getFirst("Range");
         if (range != null && range.startsWith("bytes=") && bytes.length > 0) {
             sendPartOfFile(exchange, bytes, range.substring("bytes=".length()));
@@ -371,7 +323,6 @@ public class Server {
         exchange.close();
     }
 
-    // Sends only the piece of the file that was asked for, e.g. "0-1000" or "500-"
     private void sendPartOfFile(HttpExchange exchange, byte[] bytes, String range) throws IOException {
         int last = bytes.length - 1;
         int start;
@@ -380,7 +331,7 @@ public class Server {
             int dash = range.indexOf('-');
             String from = range.substring(0, dash).trim();
             String to = range.substring(dash + 1).trim();
-            if (from.isEmpty()) {                       // "-500" means the last 500 bytes
+            if (from.isEmpty()) {
                 start = Math.max(0, bytes.length - Integer.parseInt(to));
                 end = last;
             } else {
@@ -421,7 +372,6 @@ public class Server {
         return "application/octet-stream";
     }
 
-    // Works whether the program is started from the Backend folder or from src
     private Path findFrontendFolder() {
         Path here = Paths.get("Frontend");
         if (Files.isDirectory(here)) {

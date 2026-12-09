@@ -1,14 +1,10 @@
 const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
 const STORAGE_KEY = "seemate.frontend.prototype.v1";
-// Where the Java backend lives. When the app is opened from the Java server itself
-// (port 8080, e.g. on the phone) the same address is used; otherwise localhost:8080.
 const API_BASE = location.port === "8080" ? "" : "http://localhost:8080";
 const mediaByRequest = new Map();
 
-// ---------- Talking to the Java backend (requests and answers) ----------
 
-// Sends JSON to the backend and returns its reply. Throws an Error with the backend's message if it says no.
 async function api(path, data = {}) {
   let response;
   try {
@@ -25,7 +21,6 @@ async function api(path, data = {}) {
   return result;
 }
 
-// Makes phone photos smaller (max 1600px, JPEG) so they upload fast and stay under 3 MB.
 async function shrinkPhoto(file) {
   try {
     const bitmap = await createImageBitmap(file);
@@ -41,7 +36,6 @@ async function shrinkPhoto(file) {
   }
 }
 
-// Uploads one photo/video and returns the file name the backend saved it as.
 async function uploadMedia(media) {
   const body = media.kind === "photo" ? await shrinkPhoto(media.file) : media.file;
   let response;
@@ -59,7 +53,6 @@ async function uploadMedia(media) {
   return result.file;
 }
 
-// Turns a request from the backend into the shape the screens already use.
 function fromServer(serverRequest) {
   const kind = serverRequest.type;
   mediaByRequest.set(serverRequest.id, serverRequest.media.map(name => ({
@@ -93,7 +86,6 @@ function replaceRequest(updated) {
   state.requests = state.requests.map(request => request.id === updated.id ? updated : request);
 }
 
-// Asks the backend for the latest requests (runs when opening a list screen and every 8 seconds).
 let requestsLoaded = false;
 async function refreshRequests() {
   if (!state.role || !state.profiles[state.role] || ["welcome", "roles", "auth"].includes(state.page)) return;
@@ -101,7 +93,7 @@ async function refreshRequests() {
   try {
     result = await api("/api/requests/list");
   } catch (error) {
-    return;   // stay quiet while checking in the background
+    return;
   }
   const fresh = result.requests.map(fromServer);
   const myId = profileFor().userId;
@@ -1054,7 +1046,6 @@ function startVoiceInput(target) {
   recognition.start();
 }
 
-// The visually impaired user taps "Mark as solved"
 async function closeRequest(requestId) {
   try {
     const result = await api("/api/requests/close", { requestId, userId: profileFor("vi").userId });
@@ -1367,8 +1358,6 @@ app.addEventListener("submit", async event => {
       form.querySelector("#auth-password-error").hidden = false;
       return;
     }
-    // Ask the Java backend to register or log in. The backend checks every rule
-    // and replies with {success:true, user:{...}} or {success:false, error:"..."}.
     const isRegister = state.authMode === "register";
     let result;
     try {
@@ -1468,7 +1457,6 @@ app.addEventListener("submit", async event => {
     sendButton.textContent = "Sending...";
     let request;
     try {
-      // 1. upload each photo/video, 2. create the request with the saved file names
       const fileNames = [];
       for (const media of state.draftMedia) {
         fileNames.push(await uploadMedia(media));

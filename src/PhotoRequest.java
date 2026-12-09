@@ -1,4 +1,3 @@
-// A request with up to 3 photos.
 public class PhotoRequest extends HelpRequest {
     private String[] photoFiles = new String[3];
     private int photoCount = 0;
@@ -24,7 +23,6 @@ public class PhotoRequest extends HelpRequest {
         return "PHOTO";
     }
 
-    // Returns only the filled slots, e.g. 2 photos -> an array of length 2
     @Override
     public String[] getMediaFiles() {
         String[] files = new String[photoCount];
