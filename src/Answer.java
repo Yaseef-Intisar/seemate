@@ -26,4 +26,8 @@ public class Answer {
     public long getCreatedAt() {
         return createdAt;
     }
+
+    public String toFileLine(String requestId) {
+        return requestId + "|" + volunteerId + "|" + FileManager.clean(volunteerName) + "|" + FileManager.clean(text) + "|" + createdAt;
+    }
 }

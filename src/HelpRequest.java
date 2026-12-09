@@ -79,4 +79,17 @@ public abstract class HelpRequest {
     public abstract String getType();
 
     public abstract String[] getMediaFiles();
+
+    public String toFileLine() {
+        String[] files = getMediaFiles();
+        String media = "";
+        for (int i = 0; i < files.length; i++) {
+            if (i > 0) {
+                media = media + ",";
+            }
+            media = media + files[i];
+        }
+        return getType() + "|" + id + "|" + requesterId + "|" + FileManager.clean(requesterName) + "|"
+                + FileManager.clean(description) + "|" + createdAt + "|" + status + "|" + media;
+    }
 }

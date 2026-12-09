@@ -90,6 +90,9 @@ public class Server {
             sendError(exchange, 403, e.getMessage());
         } catch (RequestNotFoundException e) {
             sendError(exchange, 404, e.getMessage());
+        } catch (IOException e) {
+            e.printStackTrace();
+            sendError(exchange, 500, "Could not save your changes. Please try again.");
         } catch (RuntimeException e) {
             e.printStackTrace();
             sendError(exchange, 500, "Something went wrong on the server.");
@@ -106,6 +109,7 @@ public class Server {
                 json.get("email").trim(),
                 json.get("password"),
                 json.get("confirmPassword"));
+        userManager.saveUsers();
 
         sendJson(exchange, 200, "{\"success\":true,\"user\":" + userToJson(u) + "}");
     }
@@ -117,6 +121,7 @@ public class Server {
 
     private void handleAgree(HttpExchange exchange, JsonObject json) throws IOException, NotAllowedException {
         Volunteer v = userManager.agreeToGuidelines(json.get("userId"));
+        userManager.saveUsers();
         sendJson(exchange, 200, "{\"success\":true,\"user\":" + userToJson(v) + "}");
     }
 
@@ -149,6 +154,7 @@ public class Server {
                 json.get("type").toUpperCase(),
                 json.get("description").trim(),
                 json.get("media").trim());
+        requestManager.saveRequests();
 
         sendJson(exchange, 200, "{\"success\":true,\"request\":" + requestToJson(r) + "}");
     }
@@ -172,6 +178,8 @@ public class Server {
                 json.get("requestId"),
                 json.get("volunteerId"),
                 json.get("text").trim());
+        requestManager.saveRequests();
+        userManager.saveUsers();
 
         sendJson(exchange, 200, "{\"success\":true,\"request\":" + requestToJson(r) + "}");
     }
@@ -180,6 +188,7 @@ public class Server {
             throws IOException, RequestNotFoundException, NotAllowedException, RequestClosedException {
 
         HelpRequest r = requestManager.closeRequest(json.get("requestId"), json.get("userId"));
+        requestManager.saveRequests();
         sendJson(exchange, 200, "{\"success\":true,\"request\":" + requestToJson(r) + "}");
     }
 

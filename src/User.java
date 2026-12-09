@@ -34,5 +34,9 @@ public abstract class User {
 
     public abstract String getRole();
 
+    public String toFileLine() {
+        return getRole() + "|" + id + "|" + FileManager.clean(fullName) + "|" + FileManager.clean(email) + "|" + FileManager.clean(password);
+    }
+
    
 }

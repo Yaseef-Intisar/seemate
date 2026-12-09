@@ -1,3 +1,8 @@
+import java.io.File;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.util.Scanner;
+
 public class UserManager {
 
     private User[] users = new User[100];
@@ -84,6 +89,39 @@ public class UserManager {
         Volunteer v = (Volunteer) u;
         v.agreeToGuidelines();
         return v;
+    }
+
+    public void saveUsers() throws IOException {
+        PrintWriter out = new PrintWriter(FileManager.getFile("users.txt"), "UTF-8");
+        for (int i = 0; i < userCount; i++) {
+            out.println(users[i].toFileLine());
+        }
+        out.close();
+    }
+
+    public void loadUsers() throws IOException {
+        File file = FileManager.getFile("users.txt");
+        if (!file.exists()) {
+            return;
+        }
+
+        Scanner in = new Scanner(file, "UTF-8");
+        while (in.hasNextLine()) {
+            String line = in.nextLine();
+            if (!line.isEmpty()) {
+                String[] parts = line.split("\\|");
+                User u;
+                if (parts[0].equals("VOLUNTEER")) {
+                    boolean agreed = Boolean.parseBoolean(parts[5]);
+                    int helped = Integer.parseInt(parts[6]);
+                    u = new Volunteer(parts[1], parts[2], parts[3], parts[4], agreed, helped);
+                } else {
+                    u = new VisuallyImpairedUser(parts[1], parts[2], parts[3], parts[4]);
+                }
+                addUser(u);
+            }
+        }
+        in.close();
     }
 
     

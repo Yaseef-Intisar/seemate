@@ -31,5 +31,10 @@ public class Volunteer extends User {
         peopleHelped++;
     }
 
+    @Override
+    public String toFileLine() {
+        return super.toFileLine() + "|" + agreedToGuidelines + "|" + peopleHelped;
+    }
+
     
 }

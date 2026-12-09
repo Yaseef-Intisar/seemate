@@ -1,3 +1,8 @@
+import java.io.File;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.util.Scanner;
+
 public class RequestManager {
     private HelpRequest[] requests = new HelpRequest[200];
     private int requestCount = 0;
@@ -141,5 +146,84 @@ public class RequestManager {
         }
         r.close();
         return r;
+    }
+
+    public void saveRequests() throws IOException {
+        PrintWriter requestFile = new PrintWriter(FileManager.getFile("requests.txt"), "UTF-8");
+        PrintWriter answerFile = new PrintWriter(FileManager.getFile("answers.txt"), "UTF-8");
+        for (int i = 0; i < requestCount; i++) {
+            HelpRequest r = requests[i];
+            requestFile.println(r.toFileLine());
+            for (int j = 0; j < r.getAnswerCount(); j++) {
+                answerFile.println(r.getAnswer(j).toFileLine(r.getId()));
+            }
+        }
+        requestFile.close();
+        answerFile.close();
+    }
+
+    public void loadRequests() throws IOException, InvalidMediaException {
+        File file = FileManager.getFile("requests.txt");
+        if (!file.exists()) {
+            return;
+        }
+
+        Scanner in = new Scanner(file, "UTF-8");
+        while (in.hasNextLine()) {
+            String line = in.nextLine();
+            if (!line.isEmpty()) {
+                String[] parts = line.split("\\|");
+                String id = parts[1];
+                long createdAt = Long.parseLong(parts[5]);
+                String[] files = parts[7].split(",");
+
+                HelpRequest r;
+                if (parts[0].equals("PHOTO")) {
+                    PhotoRequest p = new PhotoRequest(id, parts[2], parts[3], parts[4], createdAt);
+                    for (int i = 0; i < files.length; i++) {
+                        p.addPhoto(files[i]);
+                    }
+                    r = p;
+                } else {
+                    r = new VideoRequest(id, parts[2], parts[3], parts[4], createdAt, files[0]);
+                }
+
+                if (parts[6].equals("CLOSED")) {
+                    r.close();
+                }
+
+                requests[requestCount] = r;
+                requestCount++;
+
+                int number = Integer.parseInt(id.substring(3));
+                if (number >= nextNumber) {
+                    nextNumber = number + 1;
+                }
+            }
+        }
+        in.close();
+
+        loadAnswers();
+    }
+
+    private void loadAnswers() throws IOException {
+        File file = FileManager.getFile("answers.txt");
+        if (!file.exists()) {
+            return;
+        }
+
+        Scanner in = new Scanner(file, "UTF-8");
+        while (in.hasNextLine()) {
+            String line = in.nextLine();
+            if (!line.isEmpty()) {
+                String[] parts = line.split("\\|");
+                HelpRequest r = findRequest(parts[0]);
+                if (r != null && r.hasRoomForAnswer()) {
+                    long createdAt = Long.parseLong(parts[4]);
+                    r.addAnswer(new Answer(parts[1], parts[2], parts[3], createdAt));
+                }
+            }
+        }
+        in.close();
     }
 }
