@@ -1,7 +1,7 @@
 const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
 const STORAGE_KEY = "seemate.frontend.prototype.v1";
-const API_BASE = location.port === "8080" ? "" : "http://localhost:8080";
+const API_BASE = location.protocol === "file:" || location.port === "5500" || location.port === "5501" ? "http://localhost:8080" : "";
 const READ_ALOUD_KEY = "seemate.readAloud";
 const mediaByRequest = new Map();
 
