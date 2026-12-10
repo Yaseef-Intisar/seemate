@@ -13,7 +13,14 @@ A visually impaired user takes a photo or a short video and asks a question. Vol
 - Java 11 or newer (JDK, so that `javac` is available)
 - A web browser (Chrome or Edge recommended)
 
-## How to run
+## Quick start
+
+- **Windows:** double-click `run.bat`.
+- **macOS / Linux:** open a terminal in this folder and run `sh run.sh`.
+
+The script compiles the code, starts the server and opens the app in your browser. Close the window (or press Ctrl + C) to stop the server.
+
+## How to run (step by step)
 
 Open a terminal in this folder (the one that contains `src`, `Frontend` and `data`).
 
