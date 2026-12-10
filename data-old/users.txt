@@ -1,0 +1,4 @@
+VISUALLY_IMPAIRED|yaseef33|Yaseef Intisar|yaseefintisar4@gmail.com|test321
+VOLUNTEER|sukqiao|Ku Suk Qiao|ksukqiao@gmail.com|SukQiao0520|true|2
+VISUALLY_IMPAIRED|Manfred|Manfred Khoo Bin hang|manfredkbh@gmail.com|K652507
+VOLUNTEER|Low|Low yr|anonymouslow69@gmail.com|K652507|true|1

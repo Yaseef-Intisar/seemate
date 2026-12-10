@@ -585,7 +585,7 @@ function renderWelcome() {
   app.innerHTML = `<section class="screen welcome-screen">
     <div class="welcome-logo" aria-hidden="true">${eyeMark()}</div>
     <div class="brand">SeeMate</div>
-    <p class="muted">Yours eyes, Our helping hands.</p>
+    <p class="muted">Your eyes, Our helping hands.</p>
     <button class="btn full" type="button" data-action="get-started">Get started</button>
   </section>`;
 }
