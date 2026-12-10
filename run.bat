@@ -19,6 +19,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo.
+echo On this computer: http://localhost:8080
+echo On a phone connected to the same Wi-Fi, open:
+powershell -NoProfile -Command "Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null -and $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address[0].IPAddress } | Where-Object { $_ -match '^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } | ForEach-Object { '    http://' + $_ + ':8080' }"
+echo If Windows asks about the firewall, tick Private networks and click Allow.
+echo.
+
 start "" cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:8080"
 java -cp out Main
 pause

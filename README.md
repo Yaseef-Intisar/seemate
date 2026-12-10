@@ -13,12 +13,29 @@ A visually impaired user takes a photo or a short video and asks a question. Vol
 - Java 11 or newer (JDK, so that `javac` is available)
 - A web browser (Chrome or Edge recommended)
 
+## Download
+
+The easiest way to try SeeMate is the ready-to-run zip on the **Releases** page of this repository. It includes the test accounts and a sample request.
+
+If you clone the repository instead, the `data` folder starts empty, so register new accounts in the app.
+
 ## Quick start
 
 - **Windows:** double-click `run.bat`.
 - **macOS / Linux:** open a terminal in this folder and run `sh run.sh`.
 
-The script compiles the code, starts the server and opens the app in your browser. Close the window (or press Ctrl + C) to stop the server.
+The script compiles the code, starts the server and opens the app in your browser. It also prints the address to open on a phone. Close the window (or press Ctrl + C) to stop the server.
+
+## Using SeeMate on a phone
+
+SeeMate is made for phones. The phone talks to the server running on your computer, so both must be on the same network.
+
+1. **Connect both to the same Wi-Fi.** Some university and public Wi-Fi networks block devices from reaching each other. If the phone can't connect, turn on the phone's hotspot and connect the computer to it instead.
+2. **Allow the firewall.** The first time the server starts, Windows asks whether Java can use the network. Tick **Private networks** and click **Allow**.
+3. **Make the network Private (Windows).** Go to **Settings → Network & internet → Wi-Fi**, click the network you're on, and set **Network profile type** to **Private**. On a Public network, Windows blocks the phone.
+4. **Open the address on the phone.** `run.bat` and `run.sh` print it, for example `http://192.168.1.23:8080`. Type it into the phone's browser (Chrome on Android or Safari on iPhone).
+
+Taking photos and videos and reading answers aloud work normally on the phone. Voice commands (speaking instead of typing) need a secure HTTPS address, so on the phone they only work at `http://localhost`. To use them over Wi-Fi in Chrome on Android, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add the address above, set the flag to **Enabled** and restart Chrome.
 
 ## How to run (step by step)
 
@@ -44,7 +61,7 @@ javac -encoding UTF-8 -d out src/*.java
 java -cp out Main
 ```
 
-You should see:
+You should see (the numbers depend on what is in the `data` folder):
 
 ```
 SeeMate backend starting...
@@ -54,9 +71,7 @@ SeeMate server running at http://localhost:8080
 
 **3. Open the app**
 
-Go to **http://localhost:8080** in your browser. The app is designed for phones, so it looks best with the browser's mobile view (press F12, then Ctrl + Shift + M).
-
-To open it on a real phone, connect the phone to the same Wi-Fi and visit `http://<your computer's IP address>:8080`. The camera needs HTTPS on most phones, so uploading a photo from the gallery is the easiest way to test on a phone.
+Go to **http://localhost:8080** in your browser. The app is designed for phones, so on a computer it looks best with the browser's mobile view (press F12, then Ctrl + Shift + M). To use a real phone, see **Using SeeMate on a phone** above.
 
 To stop the server, press **Ctrl + C** in the terminal.
 
@@ -67,7 +82,7 @@ To stop the server, press **Ctrl + C** in the terminal.
 | Visually impaired user | `siti22` | `seemate1` |
 | Volunteer | `mei07` | `seemate1` |
 
-Siti already has one photo request, and Mei has already answered it. You can also register new accounts from the app.
+These come with the release zip. Siti already has one photo request, and Mei has already answered it. You can also register new accounts from the app.
 
 ## AI feature (optional)
 
